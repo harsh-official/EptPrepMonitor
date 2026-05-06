@@ -2,7 +2,7 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
 import { getStudyPlans, saveStudyPlan, deleteStudyPlan } from '../utils/db.js';
-import { showToast, showModal, formatTime } from '../utils/ui.js';
+import { showToast, showModal, formatTime, escapeHtml } from '../utils/ui.js';
 
 let selectedDate = new Date();
 let currentMonth = new Date();
@@ -140,8 +140,8 @@ function renderDaySchedule() {
           <div class="timeline-dot" style="background: ${p.completed ? 'var(--success)' : 'var(--primary-container)'}"></div>
           <div class="timeline-content">
             <div class="timeline-time">${formatTime(p.startTime)} - ${formatTime(p.endTime)}</div>
-            <div class="timeline-title">${p.subject} - ${p.topic}</div>
-            <span class="badge badge-primary timeline-tag">${p.type}</span>
+            <div class="timeline-title">${escapeHtml(p.subject)} - ${escapeHtml(p.topic)}</div>
+            <span class="badge badge-primary timeline-tag">${escapeHtml(p.type)}</span>
           </div>
         </div>
       `).join('')}
@@ -165,10 +165,10 @@ function renderUpcomingReminders() {
     <div style="display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md) 0;${upcoming.indexOf(p) > 0 ? 'border-top: 1px solid rgba(70,69,85,0.06);' : ''}">
       <div style="font-size: 1.2rem;">🔔</div>
       <div style="flex: 1;">
-        <div style="font: var(--font-body-md); color: var(--on-surface);">${p.subject} - ${p.topic}</div>
-        <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${p.date} at ${formatTime(p.startTime)}</div>
+        <div style="font: var(--font-body-md); color: var(--on-surface);">${escapeHtml(p.subject)} - ${escapeHtml(p.topic)}</div>
+        <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(p.date)} at ${formatTime(p.startTime)}</div>
       </div>
-      <span class="badge badge-warning">${p.type}</span>
+      <span class="badge badge-warning">${escapeHtml(p.type)}</span>
     </div>
   `).join('');
 }

@@ -1,13 +1,16 @@
-// Login page
-import { loginWithEmail, registerWithEmail, loginWithGoogle } from '../utils/auth.js';
-import { showToast } from '../utils/ui.js';
+// Student Login page
+import { loginWithEmail, registerWithEmail, loginWithGoogle, setCurrentUserData, getRoleHome } from '../utils/auth.js';
+import { getCourses, requestEnrollment } from '../utils/db.js';
+import { showToast, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
 let isRegisterMode = false;
-let selectedRole = 'student';
+let availableCourses = [];
 
-export function renderLogin() {
+export async function renderLogin() {
   const app = document.getElementById('app');
+  availableCourses = await getCourses();
+
   app.innerHTML = `
     <div class="login-page">
       <div class="login-hero">
@@ -24,13 +27,8 @@ export function renderLogin() {
             <div class="login-brand-name">EPT Monitor</div>
           </div>
 
-          <h2 class="login-title" id="form-title">Welcome back</h2>
+          <h2 class="login-title" id="form-title">Student Login</h2>
           <p class="login-subtitle" id="form-subtitle">Sign in to continue your preparation</p>
-
-          <div class="role-toggle" style="margin-bottom: 24px;">
-            <button class="role-toggle-btn active" data-role="student" id="role-student">Student</button>
-            <button class="role-toggle-btn" data-role="faculty" id="role-faculty">Faculty</button>
-          </div>
 
           <form class="login-form" id="auth-form">
             <div class="input-group" id="name-group" style="display: none;">
@@ -46,6 +44,20 @@ export function renderLogin() {
               <input type="password" id="password-input" class="input-field" placeholder="Enter your password" required>
             </div>
 
+            <!-- Course selection (register mode only) -->
+            <div class="input-group" id="course-select-group" style="display: none;">
+              <label>Select Courses <span style="font:var(--font-label-sm);color:var(--on-surface-variant);">(requires approval)</span></label>
+              <div class="course-checkbox-list">
+                ${availableCourses.map(c => `
+                  <label class="course-check-item">
+                    <input type="checkbox" value="${escapeHtml(c.id)}" class="course-checkbox">
+                    <span>${escapeHtml(c.name)}</span>
+                    <span style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description)}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+
             <div class="login-actions">
               <button type="submit" class="btn btn-primary btn-lg" id="submit-btn">Sign In</button>
               <div class="login-divider">or</div>
@@ -56,6 +68,11 @@ export function renderLogin() {
             </div>
           </form>
 
+          <div class="login-divider" style="margin-top: 16px;">try demo</div>
+          <div style="display: flex; gap: 8px; margin-top: 12px;">
+            <button type="button" class="btn btn-secondary" style="flex:1" id="demo-student-btn">Demo Student</button>
+          </div>
+
           <div class="login-footer" id="auth-footer">
             Don't have an account? <a href="javascript:void(0)" id="toggle-auth">Create Account</a>
           </div>
@@ -64,36 +81,27 @@ export function renderLogin() {
     </div>
   `;
 
+  isRegisterMode = false;
   initLoginEvents();
 }
 
 function initLoginEvents() {
-  // Role toggle
-  document.getElementById('role-student')?.addEventListener('click', () => setRole('student'));
-  document.getElementById('role-faculty')?.addEventListener('click', () => setRole('faculty'));
-
-  // Toggle between login/register
   document.getElementById('toggle-auth')?.addEventListener('click', toggleAuthMode);
-
-  // Form submit
   document.getElementById('auth-form')?.addEventListener('submit', handleSubmit);
-
-  // Google Sign-In
   document.getElementById('google-btn')?.addEventListener('click', handleGoogleSignIn);
-}
-
-function setRole(role) {
-  selectedRole = role;
-  document.querySelectorAll('.role-toggle-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.role === role);
-  });
+  document.getElementById('demo-student-btn')?.addEventListener('click', handleDemoStudentLogin);
 }
 
 function toggleAuthMode() {
   isRegisterMode = !isRegisterMode;
+  applyAuthMode();
+}
+
+function applyAuthMode() {
   const title = document.getElementById('form-title');
   const subtitle = document.getElementById('form-subtitle');
   const nameGroup = document.getElementById('name-group');
+  const courseGroup = document.getElementById('course-select-group');
   const submitBtn = document.getElementById('submit-btn');
   const footer = document.getElementById('auth-footer');
 
@@ -101,12 +109,14 @@ function toggleAuthMode() {
     title.textContent = 'Create Account';
     subtitle.textContent = 'Start your preparation journey';
     nameGroup.style.display = 'flex';
+    courseGroup.style.display = 'flex';
     submitBtn.textContent = 'Create Account';
     footer.innerHTML = 'Already have an account? <a href="javascript:void(0)" id="toggle-auth">Sign In</a>';
   } else {
-    title.textContent = 'Welcome back';
+    title.textContent = 'Student Login';
     subtitle.textContent = 'Sign in to continue your preparation';
     nameGroup.style.display = 'none';
+    courseGroup.style.display = 'none';
     submitBtn.textContent = 'Sign In';
     footer.innerHTML = 'Don\'t have an account? <a href="javascript:void(0)" id="toggle-auth">Create Account</a>';
   }
@@ -124,6 +134,7 @@ async function handleSubmit(e) {
   submitBtn.innerHTML = '<div class="spinner spinner-sm"></div>';
 
   let result;
+  let signupToast;
   if (isRegisterMode) {
     const name = document.getElementById('name-input').value;
     if (!name) {
@@ -132,17 +143,33 @@ async function handleSubmit(e) {
       submitBtn.textContent = 'Create Account';
       return;
     }
-    result = await registerWithEmail(email, password, name, selectedRole);
+    const selectedCourses = [...document.querySelectorAll('.course-checkbox:checked')].map(cb => cb.value);
+    if (selectedCourses.length === 0) {
+      showToast('Please select at least one course', 'error');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Create Account';
+      return;
+    }
+    result = await registerWithEmail(email, password, name, selectedCourses);
+    if (result.success) {
+      const userId = result.user?.uid || 'demo-user';
+      let pendingCount = 0;
+      selectedCourses.forEach(courseId => {
+        const res = requestEnrollment(userId, courseId);
+        if (res.success && !res.autoApproved) pendingCount++;
+      });
+      signupToast = pendingCount > 0
+        ? `Account created! 1 course approved, ${pendingCount} pending approval.`
+        : 'Account created! Course approved.';
+    }
   } else {
     result = await loginWithEmail(email, password);
   }
 
   if (result.success) {
-    showToast(isRegisterMode ? 'Account created!' : 'Welcome back!', 'success');
-    // Small delay to allow auth state to propagate
+    showToast(isRegisterMode ? signupToast : 'Welcome back!', 'success');
     setTimeout(() => {
-      const isFac = selectedRole === 'faculty';
-      router.navigate(isFac ? '/faculty' : '/home');
+      router.navigate(getRoleHome());
     }, 500);
   } else {
     showToast(result.error, 'error');
@@ -155,8 +182,30 @@ async function handleGoogleSignIn() {
   const result = await loginWithGoogle();
   if (result.success) {
     showToast('Signed in with Google!', 'success');
-    setTimeout(() => router.navigate('/home'), 500);
+    setTimeout(() => router.navigate(getRoleHome()), 500);
   } else {
     showToast(result.error, 'error');
   }
+}
+
+function handleDemoStudentLogin() {
+  const demoData = {
+    id: 's1',
+    name: 'Harsh Kumar',
+    email: 'harsh@example.com',
+    role: 'student',
+    course: 'GATE CS',
+    courseId: 'gate-cs',
+    courseIds: ['gate-cs'],
+    rollNo: 'CS2024001',
+    enrollmentNo: 'EPT12345',
+    settings: {
+      dailyStudyHours: 6, theme: 'dark', revisionReminder: true,
+      dailyReminder: true, reminderTime: '08:00', streakAlert: true, weeklyReport: true
+    },
+    streak: { current: 12, longest: 21, lastActive: new Date().toISOString() }
+  };
+  setCurrentUserData(demoData);
+  showToast(`Welcome, ${demoData.name}!`, 'success');
+  router.navigate('/home');
 }

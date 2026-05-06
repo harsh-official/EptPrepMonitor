@@ -1,188 +1,93 @@
-// Auth utility for EPT Preparation Monitor
-import {
-  auth, db, googleProvider,
-  onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  signOut, signInWithPopup,
-  doc, getDoc, setDoc
-} from '../firebase-config.js';
+// Auth utility — JWT-based, no Firebase dependency.
+import { api } from './api.js';
 import { router } from '../router.js';
-import { showToast } from './ui.js';
 
-// Current user state
-let currentUser = null;
 let currentUserData = null;
 
 export function getCurrentUser() {
-  return currentUser;
+  // Callers that checked `getCurrentUser()` only care about truthiness.
+  return currentUserData ? { uid: currentUserData.id } : null;
 }
 
-export function getCurrentUserData() {
-  return currentUserData;
+export function getCurrentUserData() { return currentUserData; }
+export function setCurrentUserData(data) { currentUserData = data; }
+
+// Called once on app boot. Restores session from stored JWT.
+export async function initAuth() {
+  if (!api.hasToken()) return null;
+  try {
+    const { user } = await api.get('/auth/me');
+    currentUserData = user;
+    return user;
+  } catch {
+    api.clearToken();
+    return null;
+  }
 }
 
-export function setCurrentUserData(data) {
-  currentUserData = data;
-}
-
-// Listen for auth state changes
-export function initAuth() {
-  return new Promise((resolve) => {
-    onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        currentUser = user;
-        try {
-          const userDoc = await getDoc(doc(db, 'users', user.uid));
-          if (userDoc.exists()) {
-            currentUserData = { id: user.uid, ...userDoc.data() };
-          } else {
-            // Create default user profile if none exists
-            const defaultProfile = {
-              name: user.displayName || user.email.split('@')[0],
-              email: user.email,
-              role: 'student',
-              rollNo: '',
-              enrollmentNo: '',
-              createdAt: new Date().toISOString(),
-              settings: {
-                dailyStudyHours: 6,
-                theme: 'dark',
-                revisionReminder: true,
-                dailyReminder: true,
-                reminderTime: '08:00',
-                streakAlert: true,
-                weeklyReport: true
-              },
-              streak: {
-                current: 0,
-                longest: 0,
-                lastActive: null
-              }
-            };
-            await setDoc(doc(db, 'users', user.uid), defaultProfile);
-            currentUserData = { id: user.uid, ...defaultProfile };
-          }
-        } catch (err) {
-          console.error('Error loading user data:', err);
-          // Use demo data if Firebase fails
-          currentUserData = getDemoUserData(user);
-        }
-        resolve(user);
-      } else {
-        currentUser = null;
-        currentUserData = null;
-        resolve(null);
-      }
-    });
-  });
-}
-
-// Login with email/password
+// Email / password login
 export async function loginWithEmail(email, password) {
   try {
-    const cred = await signInWithEmailAndPassword(auth, email, password);
-    return { success: true, user: cred.user };
-  } catch (error) {
-    return { success: false, error: getAuthErrorMessage(error.code) };
+    const { token, user } = await api.post('/auth/login', { email, password });
+    api.setToken(token);
+    currentUserData = user;
+    return { success: true, user };
+  } catch (err) {
+    return { success: false, error: err.message };
   }
 }
 
-// Register with email/password
-export async function registerWithEmail(email, password, name, role) {
+// Student self-registration
+export async function registerWithEmail(email, password, name, courseIds = []) {
   try {
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
-    const profile = {
-      name,
-      email,
-      role,
-      rollNo: '',
-      enrollmentNo: '',
-      createdAt: new Date().toISOString(),
-      settings: {
-        dailyStudyHours: 6,
-        theme: 'dark',
-        revisionReminder: true,
-        dailyReminder: true,
-        reminderTime: '08:00',
-        streakAlert: true,
-        weeklyReport: true
-      },
-      streak: { current: 0, longest: 0, lastActive: null }
-    };
-    await setDoc(doc(db, 'users', cred.user.uid), profile);
-    currentUserData = { id: cred.user.uid, ...profile };
-    return { success: true, user: cred.user };
-  } catch (error) {
-    return { success: false, error: getAuthErrorMessage(error.code) };
+    const { token, user } = await api.post('/auth/register', { email, password, name, courseIds });
+    api.setToken(token);
+    currentUserData = user;
+    return { success: true, user };
+  } catch (err) {
+    return { success: false, error: err.message };
   }
 }
 
-// Google Sign-In
+// Quick demo login — replaces Google Sign-In (Firebase removed).
+// The Google button in login.js still calls this; it will sign in as a demo student.
 export async function loginWithGoogle() {
   try {
-    const cred = await signInWithPopup(auth, googleProvider);
-    return { success: true, user: cred.user };
-  } catch (error) {
-    return { success: false, error: getAuthErrorMessage(error.code) };
+    const { token, user } = await api.post('/auth/demo', {});
+    api.setToken(token);
+    currentUserData = user;
+    return { success: true, user };
+  } catch (err) {
+    return { success: false, error: err.message };
   }
 }
 
-// Sign out
 export async function logout() {
-  try {
-    await signOut(auth);
-    currentUser = null;
-    currentUserData = null;
-    router.navigate('/login');
-  } catch (error) {
-    showToast('Failed to sign out', 'error');
-  }
+  api.clearToken();
+  currentUserData = null;
+  router.navigate('/login');
 }
 
-// Auth guard - redirect to login if not authenticated
 export function requireAuth() {
-  if (!currentUser) {
-    router.navigate('/login');
-    return false;
-  }
+  if (!currentUserData) { router.navigate('/login'); return false; }
   return true;
 }
 
-// Check if user is faculty
-export function isFaculty() {
-  return currentUserData?.role === 'faculty';
+export function isFaculty() { return currentUserData?.role === 'faculty'; }
+export function isAdmin()   { return currentUserData?.role === 'admin';   }
+export function isStudent() { return currentUserData?.role === 'student'; }
+
+export function getRoleHome() {
+  if (isAdmin())   return '/admin';
+  if (isFaculty()) return '/faculty';
+  return '/home';
 }
 
-// Demo user data for development without Firebase
-function getDemoUserData(user) {
-  return {
-    id: user?.uid || 'demo-user',
-    name: user?.displayName || 'Harsh Kumar',
-    email: user?.email || 'harsh@example.com',
-    role: 'student',
-    rollNo: 'CS2024001',
-    enrollmentNo: 'EPT12345',
-    settings: {
-      dailyStudyHours: 6,
-      theme: 'dark',
-      revisionReminder: true,
-      dailyReminder: true,
-      reminderTime: '08:00',
-      streakAlert: true,
-      weeklyReport: true
-    },
-    streak: { current: 12, longest: 21, lastActive: new Date().toISOString() }
-  };
-}
-
-function getAuthErrorMessage(code) {
-  const messages = {
-    'auth/user-not-found': 'No account found with this email',
-    'auth/wrong-password': 'Incorrect password',
-    'auth/email-already-in-use': 'An account with this email already exists',
-    'auth/weak-password': 'Password should be at least 6 characters',
-    'auth/invalid-email': 'Please enter a valid email address',
-    'auth/too-many-requests': 'Too many attempts. Please try again later',
-    'auth/popup-closed-by-user': 'Sign-in popup was closed',
-  };
-  return messages[code] || 'An error occurred. Please try again.';
+export function requireRole(allowedRoles) {
+  if (!requireAuth()) return false;
+  if (!allowedRoles.includes(currentUserData?.role)) {
+    router.navigate(getRoleHome());
+    return false;
+  }
+  return true;
 }

@@ -6,12 +6,31 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "server": "node server/index.js",
+    "server:dev": "nodemon server/index.js",
+    "dev:all": "concurrently \"npm run dev\" \"npm run server:dev\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "docs:screenshots": "node docs/capture-client-screenshots.mjs",
+    "docs:pdf": "npx md-to-pdf docs/CLIENT_FEATURES_WITH_SCREENSHOTS.md",
+    "docs:refresh": "npm run docs:screenshots && npm run docs:pdf"
   },
   "dependencies": {
-    "firebase": "^11.6.0"
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.4.1"
   },
   "devDependencies": {
-    "vite": "^6.3.0"
+    "concurrently": "^8.2.2",
+    "mongodb-memory-server": "^11.1.0",
+    "nodemon": "^3.1.3",
+    "playwright": "^1.59.1",
+    "supertest": "^7.2.2",
+    "vite": "^6.3.0",
+    "vitest": "^4.1.5"
   }
 }

@@ -1,6 +1,6 @@
 // Sidebar component
-import { getCurrentUserData, logout, isFaculty } from '../utils/auth.js';
-import { getInitials } from '../utils/ui.js';
+import { getCurrentUserData, logout, isFaculty, isAdmin } from '../utils/auth.js';
+import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
 export function renderSidebar(activeItem = 'home') {
@@ -10,24 +10,32 @@ export function renderSidebar(activeItem = 'home') {
   const initials = getInitials(name);
 
   const studentNav = [
-    { id: 'home', icon: '🏠', label: 'Home', path: '/home' },
-    { id: 'syllabus', icon: '📚', label: 'Syllabus', path: '/syllabus' },
-    { id: 'stats', icon: '📊', label: 'Stats & Rankings', path: '/stats' },
-    { id: 'planner', icon: '📅', label: 'Study Planner', path: '/planner' },
-    { id: 'settings', icon: '⚙️', label: 'Settings', path: '/settings' },
+    { id: 'home', icon: '\uD83C\uDFE0', label: 'Home', path: '/home' },
+    { id: 'syllabus', icon: '\uD83D\uDCDA', label: 'Syllabus', path: '/syllabus' },
+    { id: 'stats', icon: '\uD83D\uDCCA', label: 'Stats & Rankings', path: '/stats' },
+    { id: 'planner', icon: '\uD83D\uDCC5', label: 'Study Planner', path: '/planner' },
+    { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
   ];
 
   const facultyNav = [
-    { id: 'faculty-dashboard', icon: '🏠', label: 'Dashboard', path: '/faculty' },
-    { id: 'settings', icon: '⚙️', label: 'Settings', path: '/settings' },
+    { id: 'faculty-dashboard', icon: '\uD83C\uDFE0', label: 'Dashboard', path: '/faculty' },
+    { id: 'global-dashboard', icon: '\uD83C\uDF10', label: 'Global Rankings', path: '/global' },
+    { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
   ];
 
-  const navItems = isFaculty() ? facultyNav : studentNav;
+  const adminNav = [
+    { id: 'admin-dashboard', icon: '\uD83D\uDEE1\uFE0F', label: 'Admin Panel', path: '/admin' },
+    { id: 'faculty-dashboard', icon: '\uD83C\uDFE0', label: 'Faculty View', path: '/faculty' },
+    { id: 'global-dashboard', icon: '\uD83C\uDF10', label: 'Global Rankings', path: '/global' },
+    { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
+  ];
+
+  const navItems = isAdmin() ? adminNav : isFaculty() ? facultyNav : studentNav;
 
   return `
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <div class="sidebar-brand-icon">📖</div>
+        <div class="sidebar-brand-icon">\uD83D\uDCD6</div>
         <div class="sidebar-brand-text">
           EPT Monitor
           <span>exampreptool.com</span>
@@ -35,10 +43,10 @@ export function renderSidebar(activeItem = 'home') {
       </div>
 
       <div class="sidebar-profile">
-        <div class="sidebar-avatar">${initials}</div>
+        <div class="sidebar-avatar">${escapeHtml(initials)}</div>
         <div class="sidebar-user-info">
-          <div class="sidebar-user-name">${name}</div>
-          <div class="sidebar-user-role">${role}</div>
+          <div class="sidebar-user-name">${escapeHtml(name)}</div>
+          <div class="sidebar-user-role">${escapeHtml(role)}</div>
         </div>
       </div>
 
@@ -53,7 +61,7 @@ export function renderSidebar(activeItem = 'home') {
 
       <div class="sidebar-footer">
         <a href="javascript:void(0)" class="sidebar-nav-item" id="logout-btn">
-          <span class="nav-icon">🚪</span>
+          <span class="nav-icon">\uD83D\uDEAA</span>
           <span class="nav-label">Logout</span>
         </a>
       </div>

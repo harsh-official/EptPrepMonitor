@@ -1,7 +1,7 @@
 // EPT Preparation Monitor - Main Entry Point
 import './styles/index.css';
 import { router } from './router.js';
-import { initAuth, requireAuth, isFaculty, getCurrentUser } from './utils/auth.js';
+import { initAuth, requireAuth, requireRole, getCurrentUser, getCurrentUserData, getRoleHome } from './utils/auth.js';
 import { loadTheme } from './utils/ui.js';
 import { renderLogin } from './pages/login.js';
 import { renderHome } from './pages/student-home.js';
@@ -11,6 +11,10 @@ import { renderPlanner } from './pages/planner.js';
 import { renderSettings } from './pages/settings.js';
 import { renderFacultyDashboard } from './pages/faculty-dashboard.js';
 import { renderFacultyStudentView } from './pages/faculty-student-view.js';
+import { renderAdminDashboard } from './pages/admin-dashboard.js';
+import { renderFacultySubjectDashboard } from './pages/faculty-subject-dashboard.js';
+import { renderGlobalDashboard } from './pages/global-dashboard.js';
+import { renderAdminLogin } from './pages/admin-login.js';
 
 // Load saved theme
 loadTheme();
@@ -28,26 +32,37 @@ initAuth().then(() => {
   // Define routes
   router
     .addRoute('/login', () => {
-      if (getCurrentUser()) {
-        router.navigate(isFaculty() ? '/faculty' : '/home');
+      // Any authenticated user (Firebase OR demo) is redirected to their own home.
+      if (getCurrentUser() || getCurrentUserData()) {
+        router.navigate(getRoleHome());
         return;
       }
       renderLogin();
     })
+    .addRoute('/adminlogin', () => {
+      // Silently redirect ANY logged-in user to their own home.
+      // Non-admins must not even see the admin login page — this
+      // prevents leaking the existence of the admin portal.
+      if (getCurrentUser() || getCurrentUserData()) {
+        router.navigate(getRoleHome());
+        return;
+      }
+      renderAdminLogin();
+    })
     .addRoute('/home', () => {
-      if (!requireAuth()) return;
+      if (!requireRole(['student'])) return;
       renderHome();
     })
     .addRoute('/syllabus', () => {
-      if (!requireAuth()) return;
+      if (!requireRole(['student'])) return;
       renderSyllabus();
     })
     .addRoute('/stats', () => {
-      if (!requireAuth()) return;
+      if (!requireRole(['student'])) return;
       renderStats();
     })
     .addRoute('/planner', () => {
-      if (!requireAuth()) return;
+      if (!requireRole(['student'])) return;
       renderPlanner();
     })
     .addRoute('/settings', () => {
@@ -55,12 +70,24 @@ initAuth().then(() => {
       renderSettings();
     })
     .addRoute('/faculty', () => {
-      if (!requireAuth()) return;
+      if (!requireRole(['faculty', 'admin'])) return;
       renderFacultyDashboard();
     })
     .addRoute('/faculty/student/:studentId', (params) => {
-      if (!requireAuth()) return;
+      if (!requireRole(['faculty', 'admin'])) return;
       renderFacultyStudentView(params);
+    })
+    .addRoute('/faculty/subject/:subjectId', (params) => {
+      if (!requireRole(['faculty', 'admin'])) return;
+      renderFacultySubjectDashboard(params);
+    })
+    .addRoute('/admin', () => {
+      if (!requireRole(['admin'])) return;
+      renderAdminDashboard();
+    })
+    .addRoute('/global', () => {
+      if (!requireRole(['faculty', 'admin'])) return;
+      renderGlobalDashboard();
     });
 
   // Start router

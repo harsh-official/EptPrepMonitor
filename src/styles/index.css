@@ -1909,6 +1909,296 @@ ul, ol { list-style: none; }
 }
 
 /* ============================================================
+   ACTIVITY ROWS (Syllabus sliders)
+   ============================================================ */
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) 0;
+  border-top: 1px solid rgba(70, 69, 85, 0.08);
+}
+
+.activity-label {
+  width: 150px;
+  font: var(--font-label-lg);
+  color: var(--on-surface);
+  flex-shrink: 0;
+}
+
+.activity-slider-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.activity-slider {
+  flex: 1;
+  max-width: 220px;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  outline: none;
+  cursor: pointer;
+}
+
+.activity-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary-container);
+  cursor: pointer;
+  border: 2px solid var(--primary);
+  transition: transform var(--transition-fast);
+}
+
+.activity-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.activity-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary-container);
+  cursor: pointer;
+  border: 2px solid var(--primary);
+}
+
+.activity-points {
+  font: var(--font-label-lg);
+  color: var(--primary);
+  min-width: 45px;
+  text-align: right;
+}
+
+.activity-total {
+  padding: var(--space-md) 0;
+  font: var(--font-title-md);
+  color: var(--on-surface);
+  text-align: right;
+  border-top: 2px solid rgba(70, 69, 85, 0.15);
+}
+
+/* ============================================================
+   TABLE CONTROLS (Sort, Pagination)
+   ============================================================ */
+.table-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.sort-controls,
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.sort-controls label,
+.pagination-controls label {
+  font: var(--font-label-md);
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+
+.pagination-controls .page-info {
+  font: var(--font-label-md);
+  color: var(--on-surface-variant);
+  min-width: 90px;
+  text-align: center;
+}
+
+/* ============================================================
+   ADMIN SECTIONS
+   ============================================================ */
+.admin-section {
+  margin-bottom: var(--space-xl);
+}
+
+.admin-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-md);
+}
+
+.admin-section-title {
+  font: var(--font-title-lg);
+  color: var(--on-surface);
+}
+
+.color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* ============================================================
+   SUBJECT CHIPS (Faculty dashboard)
+   ============================================================ */
+.subject-chips {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-xl);
+}
+
+.subject-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-container-low);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  text-decoration: none;
+  color: var(--on-surface);
+  font: var(--font-label-lg);
+}
+
+.subject-chip:hover {
+  background: var(--surface-container);
+  transform: translateY(-1px);
+}
+
+.subject-chip .chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.subject-chip .chip-pts {
+  font: var(--font-label-sm);
+  color: var(--on-surface-variant);
+}
+
+/* --- Course Checkbox List (Login & Modals) --- */
+.course-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  max-height: 180px;
+  overflow-y: auto;
+  padding: var(--space-sm) 0;
+}
+
+.course-check-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.course-check-item:hover {
+  background: var(--surface-container-high);
+}
+
+.course-check-item input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary-container);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* --- Enrollment Items (Settings & Faculty) --- */
+.enrollment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.enrollment-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.enrollment-item:last-child {
+  border-bottom: none;
+}
+
+.enrollment-info {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --- Badge Variants --- */
+.badge-warning {
+  background: rgba(251, 191, 36, 0.15);
+  color: #fbbf24;
+}
+
+.badge-danger {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--danger);
+}
+
+.course-request-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* --- Course Switcher --- */
+.course-switcher {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+  font: var(--font-label-lg);
+  color: var(--on-surface);
+}
+
+/* --- Threshold Warning --- */
+.threshold-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  margin-bottom: var(--space-xl);
+}
+
+.threshold-warning-icon {
+  font-size: 1.5rem;
+  line-height: 1;
+  flex-shrink: 0;
+  color: var(--danger);
+}
+
+.threshold-warning-title {
+  font: var(--font-label-lg);
+  color: var(--danger);
+  margin-bottom: 4px;
+}
+
+.threshold-warning-desc {
+  font: var(--font-body-md);
+  color: var(--on-surface-variant);
+}
+
+/* ============================================================
    RESPONSIVE
    ============================================================ */
 @media (max-width: 1024px) {
@@ -1926,5 +2216,7 @@ ul, ol { list-style: none; }
   .login-hero { display: none; }
   .login-form-side { padding: var(--space-xl); }
   .three-columns { grid-template-columns: 1fr; }
-  .topic-checkboxes { gap: var(--space-xs); }
+  .activity-label { width: 100px; }
+  .activity-slider { max-width: 140px; }
+  .table-controls { flex-direction: column; align-items: flex-start; }
 }

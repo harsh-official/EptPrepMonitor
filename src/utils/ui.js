@@ -1,5 +1,19 @@
 // UI utilities for EPT Preparation Monitor
 
+// HTML-escape a value for safe interpolation into innerHTML.
+// Prevents XSS when rendering user-controlled data (names, emails,
+// descriptions, search queries, etc.) through template strings.
+export function escapeHtml(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/`/g, '&#96;');
+}
+
 // Show toast notification
 export function showToast(message, type = 'info') {
   let container = document.querySelector('.toast-container');
@@ -12,7 +26,10 @@ export function showToast(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
   const icons = { success: '✓', error: '✕', info: 'ℹ', warning: '⚠' };
-  toast.innerHTML = `<span>${icons[type] || 'ℹ'}</span> ${message}`;
+  const iconEl = document.createElement('span');
+  iconEl.textContent = icons[type] || 'ℹ';
+  toast.appendChild(iconEl);
+  toast.appendChild(document.createTextNode(' ' + (message ?? '')));
   container.appendChild(toast);
 
   setTimeout(() => {
@@ -28,12 +45,12 @@ export function showModal(title, content, actions = []) {
   overlay.innerHTML = `
     <div class="modal">
       <div class="modal-header">
-        <h3 class="modal-title">${title}</h3>
+        <h3 class="modal-title">${escapeHtml(title)}</h3>
         <button class="modal-close" id="modal-close">✕</button>
       </div>
       <div class="modal-body">${content}</div>
       ${actions.length ? `<div class="modal-actions">${actions.map(a =>
-        `<button class="btn ${a.class || 'btn-secondary'}" data-action="${a.id}">${a.label}</button>`
+        `<button class="btn ${escapeHtml(a.class || 'btn-secondary')}" data-action="${escapeHtml(a.id)}">${escapeHtml(a.label)}</button>`
       ).join('')}</div>` : ''}
     </div>
   `;

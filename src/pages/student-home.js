@@ -1,8 +1,10 @@
 // Student Home page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, getStudyPlans, calculateOverallProgress, countCompletedTopics, generateWeeklyData } from '../utils/db.js';
-import { getGreeting } from '../utils/ui.js';
+import { getUserSubjects, getStudyPlans, calculateOverallProgress, countCompletedSubjects, generateWeeklyData, getSubjectTotalPoints, getThreshold, getStudentApprovedCourses } from '../utils/db.js';
+import { getGreeting, escapeHtml } from '../utils/ui.js';
+
+let selectedCourseId = '';
 
 export async function renderHome() {
   const app = document.getElementById('app');
@@ -11,18 +13,26 @@ export async function renderHome() {
   const streak = user?.streak?.current || 12;
   const longestStreak = user?.streak?.longest || 21;
 
-  // Load data
-  const subjects = await getUserSubjects(user?.id || 'demo');
+  // Load enrolled courses
+  const approvedCourses = getStudentApprovedCourses(user?.id || 's1');
+  if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+
+  // Load data for selected course
+  const subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
   const todayStr = new Date().toISOString().split('T')[0];
   const todayPlans = await getStudyPlans(user?.id || 'demo', todayStr);
   const overallProgress = calculateOverallProgress(subjects);
-  const { completed: topicsCompleted, total: topicsTotal } = countCompletedTopics(subjects);
+  const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
   const weeklyData = generateWeeklyData();
   const totalHoursToday = todayPlans.reduce((sum, p) => {
     const [sh, sm] = p.startTime.split(':').map(Number);
     const [eh, em] = p.endTime.split(':').map(Number);
     return sum + (eh + em / 60) - (sh + sm / 60);
   }, 0);
+
+  const studentTotalPoints = subjects.reduce((sum, s) => sum + getSubjectTotalPoints(s), 0);
+  const threshold = getThreshold();
+  const belowThreshold = studentTotalPoints < threshold;
 
   const maxBarHeight = 140;
   const maxHours = Math.max(...weeklyData.map(d => d.hours), 1);
@@ -32,13 +42,32 @@ export async function renderHome() {
       ${renderSidebar('home')}
       <main class="main-content">
         <div class="welcome-banner">
-          <div class="welcome-text">${getGreeting()}, ${name}! 🔥 Keep up the streak!</div>
-          <div class="welcome-sub">You've been studying for ${streak} consecutive days. Your longest streak is ${longestStreak} days.</div>
+          <div class="welcome-text">${getGreeting()}, ${escapeHtml(name)}! Keep up the streak!</div>
+          <div class="welcome-sub">You've been studying for ${Number(streak) || 0} consecutive days. Your longest streak is ${Number(longestStreak) || 0} days.</div>
         </div>
+
+        ${approvedCourses.length > 1 ? `
+        <div class="course-switcher">
+          <label>Course:</label>
+          <select id="home-course-select" class="input-field" style="width:200px;">
+            ${approvedCourses.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selectedCourseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        ` : ''}
+
+        ${belowThreshold ? `
+        <div class="threshold-warning">
+          <div class="threshold-warning-icon">&#9888;</div>
+          <div>
+            <div class="threshold-warning-title">Below Threshold</div>
+            <div class="threshold-warning-desc">Your total points (${studentTotalPoints}) are below the required threshold of ${threshold} points. Keep working to reach the target!</div>
+          </div>
+        </div>
+        ` : ''}
 
         <div class="stat-cards">
           <div class="stat-card">
-            <div class="stat-card-icon">🔥</div>
+            <div class="stat-card-icon">&#128293;</div>
             <div class="stat-card-value">${streak} days</div>
             <div class="stat-card-label">Current Streak</div>
           </div>
@@ -61,14 +90,14 @@ export async function renderHome() {
             <div class="stat-card-label">Overall Progress</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card-icon">⏱️</div>
+            <div class="stat-card-icon">&#9201;</div>
             <div class="stat-card-value">${totalHoursToday.toFixed(1)} hrs</div>
             <div class="stat-card-label">Hours Planned Today</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card-icon">✅</div>
-            <div class="stat-card-value">${topicsCompleted}/${topicsTotal}</div>
-            <div class="stat-card-label">Topics Completed</div>
+            <div class="stat-card-icon">&#9989;</div>
+            <div class="stat-card-value">${subjectsCompleted}/${subjectsTotal}</div>
+            <div class="stat-card-label">Subjects Completed</div>
           </div>
         </div>
 
@@ -76,22 +105,22 @@ export async function renderHome() {
           <div class="card">
             <div class="card-header">
               <h3 class="card-title">Today's Plan</h3>
-              <a href="#/planner" class="btn btn-ghost btn-sm">View All →</a>
+              <a href="#/planner" class="btn btn-ghost btn-sm">View All &rarr;</a>
             </div>
             ${todayPlans.length === 0 ? `
               <div class="empty-state">
-                <div class="empty-state-icon">📝</div>
+                <div class="empty-state-icon">&#128221;</div>
                 <div class="empty-state-title">No plans for today</div>
                 <div class="empty-state-desc">Add study sessions in the planner</div>
               </div>
             ` : todayPlans.map(plan => `
               <label class="checklist-item ${plan.completed ? 'completed' : ''}">
                 <div class="checkbox">
-                  <input type="checkbox" ${plan.completed ? 'checked' : ''} data-plan-id="${plan.id}">
-                  <div class="checkbox-mark">✓</div>
+                  <input type="checkbox" ${plan.completed ? 'checked' : ''} data-plan-id="${escapeHtml(plan.id)}">
+                  <div class="checkbox-mark">&#10003;</div>
                 </div>
-                <span class="checklist-text">${plan.subject} - ${plan.topic}</span>
-                <span class="checklist-meta">${plan.type}</span>
+                <span class="checklist-text">${escapeHtml(plan.subject)} - ${escapeHtml(plan.topic)}</span>
+                <span class="checklist-meta">${escapeHtml(plan.type)}</span>
               </label>
             `).join('')}
           </div>
@@ -117,6 +146,12 @@ export async function renderHome() {
   `;
 
   initSidebarEvents();
+
+  // Course switcher
+  document.getElementById('home-course-select')?.addEventListener('change', (e) => {
+    selectedCourseId = e.target.value;
+    renderHome();
+  });
 
   // Checkbox toggle event
   document.querySelectorAll('[data-plan-id]').forEach(cb => {

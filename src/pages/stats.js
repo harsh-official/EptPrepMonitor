@@ -1,26 +1,38 @@
 // Stats, Comparison & Achievements page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, calculateOverallProgress, countCompletedTopics, getDemoStudents, generateHeatmapData } from '../utils/db.js';
+import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, getDemoStudents, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses } from '../utils/db.js';
+import { escapeHtml, getInitials } from '../utils/ui.js';
+
+let selectedCourseId = '';
 
 export async function renderStats() {
   const app = document.getElementById('app');
   const user = getCurrentUserData();
-  const subjects = await getUserSubjects(user?.id || 'demo');
-  const { completed: topicsCompleted, total: topicsTotal } = countCompletedTopics(subjects);
+
+  // Load enrolled courses
+  const approvedCourses = getStudentApprovedCourses(user?.id || 's1');
+  if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+
+  const subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
+  const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
   const streak = user?.streak?.current || 12;
   const longestStreak = user?.streak?.longest || 21;
   const heatmapData = generateHeatmapData();
+  const overallProgress = calculateOverallProgress(subjects);
 
-  // Rankings
-  const students = getDemoStudents().sort((a, b) => b.progress - a.progress);
+  // Rankings - course-wise only
+  const userCourseId = selectedCourseId || user?.courseId || 'gate-cs';
+  const selectedCourseObj = approvedCourses.find(c => c.id === userCourseId);
+  const userCourse = selectedCourseObj?.name || user?.course || 'GATE CS';
+  const students = getDemoStudents().filter(s => s.courseId === userCourseId).sort((a, b) => b.totalPoints - a.totalPoints);
   const myRank = students.findIndex(s => s.name === (user?.name || 'Harsh Kumar')) + 1 || 15;
 
   // Subject progress data
   const subjectProgress = subjects.map(s => ({
-    name: s.name.length > 12 ? s.name.substring(0, 12) + '…' : s.name,
+    name: s.name.length > 12 ? s.name.substring(0, 12) + '\u2026' : s.name,
     fullName: s.name,
-    progress: s.totalHours > 0 ? Math.round((s.completedHours / s.totalHours) * 100) : 0,
+    progress: (() => { const max = getSubjectMaxPoints(s); return max > 0 ? Math.round((getSubjectTotalPoints(s) / max) * 100) : 0; })(),
     color: s.color
   }));
 
@@ -37,14 +49,14 @@ export async function renderStats() {
 
   // Achievements
   const achievements = [
-    { icon: '🔥', name: 'Study Warrior', desc: '7-day streak', unlocked: streak >= 7 },
-    { icon: '🎯', name: 'First Blood', desc: 'Complete first topic', unlocked: topicsCompleted >= 1 },
-    { icon: '⚡', name: 'Half Way There', desc: '50% syllabus done', unlocked: calculateOverallProgress(subjects) >= 50 },
-    { icon: '🏆', name: 'Marathon Runner', desc: '21-day streak', unlocked: longestStreak >= 21 },
-    { icon: '📚', name: 'Subject Master', desc: 'Complete any subject', unlocked: subjects.some(s => s.completedHours >= s.totalHours) },
-    { icon: '⭐', name: 'Top 10', desc: 'Reach top 10 ranking', unlocked: myRank <= 10 },
-    { icon: '🎖️', name: 'Consistent', desc: '30-day streak', unlocked: longestStreak >= 30 },
-    { icon: '💎', name: 'Perfect Score', desc: '100% syllabus', unlocked: calculateOverallProgress(subjects) >= 100 },
+    { icon: '\uD83D\uDD25', name: 'Study Warrior', desc: '7-day streak', unlocked: streak >= 7 },
+    { icon: '\uD83C\uDFAF', name: 'First Step', desc: 'Complete a subject', unlocked: subjectsCompleted >= 1 },
+    { icon: '\u26A1', name: 'Half Way There', desc: '50% syllabus done', unlocked: overallProgress >= 50 },
+    { icon: '\uD83C\uDFC6', name: 'Marathon Runner', desc: '21-day streak', unlocked: longestStreak >= 21 },
+    { icon: '\uD83D\uDCDA', name: 'Subject Master', desc: 'Complete 3 subjects', unlocked: subjectsCompleted >= 3 },
+    { icon: '\u2B50', name: 'Top 10', desc: 'Reach top 10 ranking', unlocked: myRank <= 10 },
+    { icon: '\uD83C\uDF96\uFE0F', name: 'Consistent', desc: '30-day streak', unlocked: longestStreak >= 30 },
+    { icon: '\uD83D\uDC8E', name: 'Perfect Score', desc: '100% syllabus', unlocked: overallProgress >= 100 },
   ];
 
   app.innerHTML = `
@@ -53,22 +65,27 @@ export async function renderStats() {
       <main class="main-content">
         <div class="page-header">
           <h1 class="page-title">Stats & Achievements</h1>
+          ${approvedCourses.length > 1 ? `
+          <select id="stats-course-select" class="input-field" style="width:200px;">
+            ${approvedCourses.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selectedCourseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+          ` : ''}
         </div>
 
         <div class="three-columns" style="margin-bottom: var(--space-xl);">
           <div class="stat-card">
-            <div class="stat-card-icon">✅</div>
-            <div class="stat-card-value">${topicsCompleted}/${topicsTotal}</div>
-            <div class="stat-card-label">Topics Completed</div>
+            <div class="stat-card-icon">\u2705</div>
+            <div class="stat-card-value">${subjectsCompleted}/${subjectsTotal}</div>
+            <div class="stat-card-label">Subjects Completed</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card-icon">🔥</div>
+            <div class="stat-card-icon">\uD83D\uDD25</div>
             <div class="stat-card-value">${streak} days</div>
             <div class="stat-card-label">Current Streak</div>
             <div style="font: var(--font-label-sm); color: var(--on-surface-variant); margin-top: 4px;">Best: ${longestStreak} days</div>
           </div>
           <div class="stat-card">
-            <div class="stat-card-icon">🏆</div>
+            <div class="stat-card-icon">\uD83C\uDFC6</div>
             <div class="stat-card-value">#${myRank}</div>
             <div class="stat-card-label">Your Rank</div>
             <div style="font: var(--font-label-sm); color: var(--on-surface-variant); margin-top: 4px;">out of ${students.length} students</div>
@@ -82,11 +99,11 @@ export async function renderStats() {
             </div>
             ${subjectProgress.map(s => `
               <div class="h-progress-item">
-                <div class="h-progress-label" title="${s.fullName}">${s.name}</div>
+                <div class="h-progress-label" title="${escapeHtml(s.fullName)}">${escapeHtml(s.name)}</div>
                 <div class="h-progress-bar">
-                  <div class="h-progress-fill" style="width: ${s.progress}%; background: ${s.color};"></div>
+                  <div class="h-progress-fill" style="width: ${Number(s.progress) || 0}%; background: ${escapeHtml(s.color)};"></div>
                 </div>
-                <div class="h-progress-value">${s.progress}%</div>
+                <div class="h-progress-value">${Number(s.progress) || 0}%</div>
               </div>
             `).join('')}
           </div>
@@ -117,7 +134,7 @@ export async function renderStats() {
 
         <div class="section" style="margin-top: var(--space-xl);">
           <div class="section-header">
-            <h3 class="section-title">Student Rankings</h3>
+            <h3 class="section-title">Student Rankings - ${escapeHtml(userCourse)}</h3>
           </div>
           <div class="card" style="overflow-x: auto;">
             <table class="data-table">
@@ -125,39 +142,56 @@ export async function renderStats() {
                 <tr>
                   <th>Rank</th>
                   <th>Student</th>
+                  <th>Total Points</th>
                   <th>Progress</th>
                   <th>Streak</th>
-                  <th>Last Active</th>
                 </tr>
               </thead>
               <tbody>
-                ${students.slice(0, 10).map((s, i) => `
+                ${students.slice(0, 10).map((s, i) => {
+                  const progress = Number(s.progress) || 0;
+                  return `
                   <tr class="${s.name === (user?.name || 'Harsh Kumar') ? 'highlight' : ''}">
                     <td>
                       ${i < 3 ? `<div class="rank-badge rank-${i + 1}">${i + 1}</div>` : `<span style="padding-left: 8px;">${i + 1}</span>`}
                     </td>
                     <td>
                       <div style="display: flex; align-items: center; gap: 10px;">
-                        <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.7rem;">${s.name.split(' ').map(n => n[0]).join('')}</div>
+                        <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.7rem;">${escapeHtml(getInitials(s.name || ''))}</div>
                         <div>
-                          <div style="font-weight: 500;">${s.name}</div>
-                          <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${s.rollNo}</div>
+                          <div style="font-weight: 500;">${escapeHtml(s.name)}</div>
+                          <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(s.rollNo)}</div>
                         </div>
                       </div>
                     </td>
+                    <td style="font-weight: 600; color: var(--primary);">${Number(s.totalPoints) || 0}</td>
                     <td>
                       <div style="display: flex; align-items: center; gap: 8px;">
                         <div class="progress-bar-wrapper" style="width: 80px;">
-                          <div class="progress-bar-fill ${s.progress >= 60 ? 'success' : s.progress >= 30 ? 'warning' : 'danger'}" style="width: ${s.progress}%;"></div>
+                          <div class="progress-bar-fill ${progress >= 60 ? 'success' : progress >= 30 ? 'warning' : 'danger'}" style="width: ${progress}%;"></div>
                         </div>
-                        <span>${s.progress}%</span>
+                        <span>${progress}%</span>
                       </div>
                     </td>
-                    <td>🔥 ${s.streak}</td>
-                    <td>${s.lastActive}</td>
+                    <td>\uD83D\uDD25 ${Number(s.streak) || 0}</td>
                   </tr>
-                `).join('')}
+                `;}).join('')}
               </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="section" style="margin-top: var(--space-xl);">
+          <div class="section-header" style="display: flex; align-items: center; justify-content: space-between;">
+            <h3 class="section-title">Subject-Wise Rankings</h3>
+            <select id="subject-rank-select" class="input-field" style="width: 220px;">
+              ${subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="card" style="overflow-x: auto;">
+            <table class="data-table" id="subject-rank-table">
+              <thead id="subject-rank-thead"></thead>
+              <tbody id="subject-rank-tbody"></tbody>
             </table>
           </div>
         </div>
@@ -170,8 +204,8 @@ export async function renderStats() {
             ${achievements.map(a => `
               <div class="achievement-badge">
                 <div class="achievement-icon ${a.unlocked ? '' : 'locked'}">${a.icon}</div>
-                <div class="achievement-name">${a.name}</div>
-                <div class="achievement-desc">${a.desc}</div>
+                <div class="achievement-name">${escapeHtml(a.name)}</div>
+                <div class="achievement-desc">${escapeHtml(a.desc)}</div>
                 ${a.unlocked ? '<span class="badge badge-success">Unlocked</span>' : '<span class="badge badge-primary" style="opacity: 0.5;">Locked</span>'}
               </div>
             `).join('')}
@@ -182,4 +216,82 @@ export async function renderStats() {
   `;
 
   initSidebarEvents();
+
+  // Subject-wise ranking: render initial + listen for changes
+  const renderSubjectRanking = (subjectId) => {
+    const subject = subjects.find(s => s.id === subjectId);
+    const activities = getSubjectActivities(subject);
+    const subjectMax = getSubjectMaxPoints(subject);
+
+    const thead = document.getElementById('subject-rank-thead');
+    const tbody = document.getElementById('subject-rank-tbody');
+    if (!thead || !tbody) return;
+
+    thead.innerHTML = `
+      <tr>
+        <th>Rank</th>
+        <th>Student</th>
+        ${activities.map(a => `<th>${escapeHtml(a.label)}</th>`).join('')}
+        <th>Total</th>
+      </tr>
+    `;
+
+    const ranked = getStudentSubjectRankings(subjectId);
+    const myName = user?.name || 'Harsh Kumar';
+    const myIdx = ranked.findIndex(s => s.name === myName);
+
+    const top10 = ranked.slice(0, 10);
+    const showMe = myIdx >= 10 ? ranked[myIdx] : null;
+
+    const renderCells = (s) => activities.map(a =>
+      `<td>${Number(s.activityPoints?.[a.id]) || 0}/${Number(a.max) || 0}</td>`
+    ).join('');
+
+    tbody.innerHTML = top10.map((s, i) => `
+      <tr class="${s.name === myName ? 'highlight' : ''}">
+        <td>${i < 3 ? `<div class="rank-badge rank-${i + 1}">${i + 1}</div>` : `<span style="padding-left: 8px;">${i + 1}</span>`}</td>
+        <td>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.7rem;">${escapeHtml(getInitials(s.name || ''))}</div>
+            <div>
+              <div style="font-weight: 500;">${escapeHtml(s.name)}</div>
+              <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(s.rollNo)}</div>
+            </div>
+          </div>
+        </td>
+        ${renderCells(s)}
+        <td style="font-weight: 600; color: var(--primary);">${Number(s.subjectTotal) || 0}/${subjectMax}</td>
+      </tr>
+    `).join('') + (showMe ? `
+      <tr class="highlight" style="border-top: 2px solid var(--primary);">
+        <td><span style="padding-left: 8px;">${myIdx + 1}</span></td>
+        <td>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.7rem;">${escapeHtml(getInitials(showMe.name || ''))}</div>
+            <div>
+              <div style="font-weight: 500;">${escapeHtml(showMe.name)} (You)</div>
+              <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(showMe.rollNo)}</div>
+            </div>
+          </div>
+        </td>
+        ${renderCells(showMe)}
+        <td style="font-weight: 600; color: var(--primary);">${Number(showMe.subjectTotal) || 0}/${subjectMax}</td>
+      </tr>
+    ` : '');
+  };
+
+  // Initial render with first subject
+  if (subjects.length > 0) {
+    renderSubjectRanking(subjects[0].id);
+  }
+
+  document.getElementById('subject-rank-select')?.addEventListener('change', (e) => {
+    renderSubjectRanking(e.target.value);
+  });
+
+  // Course switcher
+  document.getElementById('stats-course-select')?.addEventListener('change', (e) => {
+    selectedCourseId = e.target.value;
+    renderStats();
+  });
 }
