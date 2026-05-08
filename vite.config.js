@@ -14,7 +14,7 @@ export default defineConfig({
     // Proxy /api calls to Express during development
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: 'http://localhost:5001',
         changeOrigin: true,
       }
     }

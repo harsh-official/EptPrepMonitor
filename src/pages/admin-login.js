@@ -1,5 +1,5 @@
 // Staff Portal — unified entry point for admin and faculty
-import { loginWithEmail, logout, setCurrentUserData, getCurrentUserData, getRoleHome } from '../utils/auth.js';
+import { loginWithEmail, logout, getCurrentUserData, getRoleHome } from '../utils/auth.js';
 import { showToast } from '../utils/ui.js';
 import { router } from '../router.js';
 
@@ -40,12 +40,6 @@ export function renderAdminLogin() {
             </div>
           </form>
 
-          <div class="login-divider" style="margin-top: 20px;">try demo</div>
-          <div style="display:flex;gap:8px;margin-top: 12px;">
-            <button type="button" class="btn btn-secondary" style="flex:1" id="demo-admin-btn">Demo Admin</button>
-            <button type="button" class="btn btn-secondary" style="flex:1" id="demo-faculty-btn">Demo Faculty</button>
-          </div>
-
           <div class="login-footer" style="margin-top: 24px;">
             <a href="#/login" style="color: var(--primary);">&larr; Back to Student Login</a>
           </div>
@@ -59,8 +53,6 @@ export function renderAdminLogin() {
 
 function initAdminLoginEvents() {
   document.getElementById('admin-auth-form')?.addEventListener('submit', handleAdminSubmit);
-  document.getElementById('demo-admin-btn')?.addEventListener('click', handleDemoAdminLogin);
-  document.getElementById('demo-faculty-btn')?.addEventListener('click', handleDemoFacultyLogin);
 }
 
 async function handleAdminSubmit(e) {
@@ -92,46 +84,4 @@ async function handleAdminSubmit(e) {
     submitBtn.disabled = false;
     submitBtn.textContent = 'Sign In';
   }
-}
-
-function handleDemoAdminLogin() {
-  const demoData = {
-    id: 'a1',
-    name: 'Admin User',
-    email: 'admin@ept.com',
-    role: 'admin',
-    courseIds: [],
-    rollNo: '',
-    enrollmentNo: '',
-    settings: {
-      dailyStudyHours: 6, theme: 'dark', revisionReminder: true,
-      dailyReminder: true, reminderTime: '08:00', streakAlert: true, weeklyReport: true
-    },
-    streak: { current: 0, longest: 0, lastActive: new Date().toISOString() }
-  };
-  setCurrentUserData(demoData);
-  showToast('Welcome, Admin User!', 'success');
-  router.navigate(getRoleHome());
-}
-
-function handleDemoFacultyLogin() {
-  const demoData = {
-    id: 'f1',
-    name: 'Prof. Sharma',
-    email: 'sharma@ept.com',
-    role: 'faculty',
-    course: 'GATE CS',
-    courseId: 'gate-cs',
-    courseIds: ['gate-cs'],
-    rollNo: '',
-    enrollmentNo: '',
-    settings: {
-      dailyStudyHours: 6, theme: 'dark', revisionReminder: true,
-      dailyReminder: true, reminderTime: '08:00', streakAlert: true, weeklyReport: true
-    },
-    streak: { current: 0, longest: 0, lastActive: new Date().toISOString() }
-  };
-  setCurrentUserData(demoData);
-  showToast('Welcome, Prof. Sharma!', 'success');
-  router.navigate(getRoleHome());
 }

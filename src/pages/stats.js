@@ -1,7 +1,7 @@
 // Stats, Comparison & Achievements page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, getDemoStudents, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses } from '../utils/db.js';
+import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses } from '../utils/db.js';
 import { escapeHtml, getInitials } from '../utils/ui.js';
 
 let selectedCourseId = '';
@@ -11,7 +11,7 @@ export async function renderStats() {
   const user = getCurrentUserData();
 
   // Load enrolled courses
-  const approvedCourses = getStudentApprovedCourses(user?.id || 's1');
+  const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
   const subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
@@ -25,8 +25,9 @@ export async function renderStats() {
   const userCourseId = selectedCourseId || user?.courseId || 'gate-cs';
   const selectedCourseObj = approvedCourses.find(c => c.id === userCourseId);
   const userCourse = selectedCourseObj?.name || user?.course || 'GATE CS';
-  const students = getDemoStudents().filter(s => s.courseId === userCourseId).sort((a, b) => b.totalPoints - a.totalPoints);
-  const myRank = students.findIndex(s => s.name === (user?.name || 'Harsh Kumar')) + 1 || 15;
+  // Peer rankings require a backend endpoint accessible to students; not yet wired.
+  const students = [];
+  const myRank = 0;
 
   // Subject progress data
   const subjectProgress = subjects.map(s => ({
@@ -218,7 +219,7 @@ export async function renderStats() {
   initSidebarEvents();
 
   // Subject-wise ranking: render initial + listen for changes
-  const renderSubjectRanking = (subjectId) => {
+  const renderSubjectRanking = async (subjectId) => {
     const subject = subjects.find(s => s.id === subjectId);
     const activities = getSubjectActivities(subject);
     const subjectMax = getSubjectMaxPoints(subject);
@@ -236,7 +237,7 @@ export async function renderStats() {
       </tr>
     `;
 
-    const ranked = getStudentSubjectRankings(subjectId);
+    const ranked = await getStudentSubjectRankings(subjectId);
     const myName = user?.name || 'Harsh Kumar';
     const myIdx = ranked.findIndex(s => s.name === myName);
 

@@ -79,23 +79,6 @@ describe('POST /api/auth/login', () => {
   });
 });
 
-// ─── Demo login ──────────────────────────────────────────────
-describe('POST /api/auth/demo', () => {
-  it('creates a demo user and returns a JWT', async () => {
-    const res = await request(app).post('/api/auth/demo').send({});
-    expect(res.status).toBe(200);
-    expect(res.body.token).toBeDefined();
-    expect(res.body.user.email).toBe('demo@ept.local');
-  });
-
-  it('returns the same demo user on repeated calls (idempotent)', async () => {
-    await request(app).post('/api/auth/demo').send({});
-    const res = await request(app).post('/api/auth/demo').send({});
-    expect(res.status).toBe(200);
-    expect(res.body.user.email).toBe('demo@ept.local');
-  });
-});
-
 // ─── /me ─────────────────────────────────────────────────────
 describe('GET /api/auth/me', () => {
   it('returns the current user with a valid token', async () => {

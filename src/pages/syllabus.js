@@ -12,7 +12,7 @@ export async function renderSyllabus() {
   const user = getCurrentUserData();
 
   // Load enrolled courses
-  const approvedCourses = getStudentApprovedCourses(user?.id || 's1');
+  const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
   subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);

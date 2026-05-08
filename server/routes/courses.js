@@ -3,19 +3,15 @@ import Course from '../models/Course.js';
 import { protect, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
-router.use(protect);
 
-function safe(c) {
-  const obj = c.toObject ? c.toObject() : { ...c };
-  const { _id, __v, ...rest } = obj;
-  return { id: String(_id), ...rest };
-}
-
-// GET /api/courses
+// GET /api/courses  — PUBLIC (used on signup to populate course dropdown)
 router.get('/', async (req, res) => {
-  const courses = await Course.find().sort({ name: 1 });
-  res.json(courses.map(safe));
+  const courses = await Course.find().sort({ name: 1 }).lean();
+  res.json(courses.map(c => ({ id: String(c._id), ...c, _id: undefined, __v: undefined })));
 });
+
+// All write routes below require auth + admin role
+router.use(protect);
 
 // POST /api/courses  (admin)
 router.post('/', requireRole('admin'), async (req, res) => {

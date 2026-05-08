@@ -1,25 +1,13 @@
-// EPT Preparation Monitor - Main Entry Point
+// EPT Preparation Monitor — Entry Point
+// Pages are lazy-loaded: each page module (and its db/ui imports) is only
+// fetched the first time its route is hit. Cuts cold-start dramatically.
 import './styles/index.css';
 import { router } from './router.js';
 import { initAuth, requireAuth, requireRole, getCurrentUser, getCurrentUserData, getRoleHome } from './utils/auth.js';
 import { loadTheme } from './utils/ui.js';
-import { renderLogin } from './pages/login.js';
-import { renderHome } from './pages/student-home.js';
-import { renderSyllabus } from './pages/syllabus.js';
-import { renderStats } from './pages/stats.js';
-import { renderPlanner } from './pages/planner.js';
-import { renderSettings } from './pages/settings.js';
-import { renderFacultyDashboard } from './pages/faculty-dashboard.js';
-import { renderFacultyStudentView } from './pages/faculty-student-view.js';
-import { renderAdminDashboard } from './pages/admin-dashboard.js';
-import { renderFacultySubjectDashboard } from './pages/faculty-subject-dashboard.js';
-import { renderGlobalDashboard } from './pages/global-dashboard.js';
-import { renderAdminLogin } from './pages/admin-login.js';
 
-// Load saved theme
 loadTheme();
 
-// Show loading screen
 document.getElementById('app').innerHTML = `
   <div class="loading-screen">
     <div class="spinner"></div>
@@ -27,74 +15,81 @@ document.getElementById('app').innerHTML = `
   </div>
 `;
 
-// Initialize auth then set up routes
+// Helper: lazy-import a page module on demand and call its render function.
+const lazy = (importer, fnName) => async (...args) => {
+  const mod = await importer();
+  return mod[fnName](...args);
+};
+
 initAuth().then(() => {
-  // Define routes
   router
-    .addRoute('/login', () => {
-      // Any authenticated user (Firebase OR demo) is redirected to their own home.
-      if (getCurrentUser() || getCurrentUserData()) {
-        router.navigate(getRoleHome());
-        return;
-      }
+    .addRoute('/login', async () => {
+      if (getCurrentUser() || getCurrentUserData()) { router.navigate(getRoleHome()); return; }
+      const { renderLogin } = await import('./pages/login.js');
       renderLogin();
     })
-    .addRoute('/adminlogin', () => {
-      // Silently redirect ANY logged-in user to their own home.
-      // Non-admins must not even see the admin login page — this
-      // prevents leaking the existence of the admin portal.
-      if (getCurrentUser() || getCurrentUserData()) {
-        router.navigate(getRoleHome());
-        return;
-      }
+    .addRoute('/adminlogin', async () => {
+      if (getCurrentUser() || getCurrentUserData()) { router.navigate(getRoleHome()); return; }
+      const { renderAdminLogin } = await import('./pages/admin-login.js');
       renderAdminLogin();
     })
-    .addRoute('/home', () => {
+    .addRoute('/home', async () => {
       if (!requireRole(['student'])) return;
+      const { renderHome } = await import('./pages/student-home.js');
       renderHome();
     })
-    .addRoute('/syllabus', () => {
+    .addRoute('/syllabus', async () => {
       if (!requireRole(['student'])) return;
+      const { renderSyllabus } = await import('./pages/syllabus.js');
       renderSyllabus();
     })
-    .addRoute('/stats', () => {
+    .addRoute('/stats', async () => {
       if (!requireRole(['student'])) return;
+      const { renderStats } = await import('./pages/stats.js');
       renderStats();
     })
-    .addRoute('/planner', () => {
+    .addRoute('/planner', async () => {
       if (!requireRole(['student'])) return;
+      const { renderPlanner } = await import('./pages/planner.js');
       renderPlanner();
     })
-    .addRoute('/settings', () => {
+    .addRoute('/settings', async () => {
       if (!requireAuth()) return;
+      const { renderSettings } = await import('./pages/settings.js');
       renderSettings();
     })
-    .addRoute('/faculty', () => {
+    .addRoute('/faculty', async () => {
       if (!requireRole(['faculty', 'admin'])) return;
+      const { renderFacultyDashboard } = await import('./pages/faculty-dashboard.js');
       renderFacultyDashboard();
     })
-    .addRoute('/faculty/student/:studentId', (params) => {
+    .addRoute('/faculty/student/:studentId', async (params) => {
       if (!requireRole(['faculty', 'admin'])) return;
+      const { renderFacultyStudentView } = await import('./pages/faculty-student-view.js');
       renderFacultyStudentView(params);
     })
-    .addRoute('/faculty/subject/:subjectId', (params) => {
+    .addRoute('/faculty/subject/:subjectId', async (params) => {
       if (!requireRole(['faculty', 'admin'])) return;
+      const { renderFacultySubjectDashboard } = await import('./pages/faculty-subject-dashboard.js');
       renderFacultySubjectDashboard(params);
     })
-    .addRoute('/admin', () => {
+    .addRoute('/admin', async () => {
       if (!requireRole(['admin'])) return;
+      const { renderAdminDashboard } = await import('./pages/admin-dashboard.js');
       renderAdminDashboard();
     })
-    .addRoute('/global', () => {
+    .addRoute('/global', async () => {
       if (!requireRole(['faculty', 'admin'])) return;
+      const { renderGlobalDashboard } = await import('./pages/global-dashboard.js');
       renderGlobalDashboard();
     });
 
-  // Start router
   router.start();
 }).catch(err => {
   console.error('Auth init failed:', err);
-  // Start with login page on error
-  router.addRoute('/login', () => renderLogin());
+  router.addRoute('/login', async () => {
+    const { renderLogin } = await import('./pages/login.js');
+    renderLogin();
+  });
   router.start();
 });

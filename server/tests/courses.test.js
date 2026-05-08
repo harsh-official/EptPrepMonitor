@@ -25,8 +25,10 @@ describe('GET /api/courses', () => {
     expect(Array.isArray(res.body)).toBe(true);
   });
 
-  it('returns 401 without a token', async () => {
-    expect((await request(app).get('/api/courses')).status).toBe(401);
+  it('is public — returns 200 with no token (used by signup page)', async () => {
+    const res = await request(app).get('/api/courses');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body)).toBe(true);
   });
 });
 

@@ -2,13 +2,14 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import {
   getCourses, saveCourse, deleteCourse,
-  getDemoSubjects, getDemoStudents, getSubjectsByCourse,
+  getSubjectsByCourse,
   getSubjectActivities, getSubjectMaxPoints,
   saveSubject, deleteSubject,
   addSubjectActivity, updateSubjectActivity, deleteSubjectActivity,
   getThreshold, setThreshold,
   getPendingEnrollments, approveEnrollment, rejectEnrollment,
   getAllFaculty, createFaculty, deleteFaculty,
+  getAllStudents,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { router } from '../router.js';
@@ -27,11 +28,12 @@ const expandedSubjectIds = new Set();
 export async function renderAdminDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
-  courses = await getCourses();
-  allSubjects = getDemoSubjects();
-  allStudents = getDemoStudents();
-  allFacultyList = getAllFaculty();
-  pendingEnrollmentsList = getPendingEnrollments();
+  // Parallel fetches — independent calls
+  [courses, allFacultyList, pendingEnrollmentsList, allStudents] = await Promise.all([
+    getCourses(), getAllFaculty(), getPendingEnrollments(), getAllStudents()
+  ]);
+  // allSubjects is course-template scoped; backend endpoint not yet provided
+  allSubjects = [];
 
   const totalFaculty = allFacultyList.length;
   const totalStudents = allStudents.length;
@@ -325,7 +327,6 @@ function renderUsersRows() {
   const users = [
     ...allStudents.map(s => ({ ...s, role: 'student' })),
     ...facultyUsers,
-    { id: 'a1', name: 'Admin User', email: 'admin@ept.com', role: 'admin', course: '-', courseId: '', lastLogin: '2026-04-10T10:30:00Z', progress: null },
   ];
   return users.map(u => {
     const roleBadgeClass = u.role === 'admin' ? 'badge-primary' : u.role === 'faculty' ? 'badge-success' : '';
@@ -384,15 +385,15 @@ function initAdminEvents() {
 
   // Enrollment approval/rejection
   document.querySelectorAll('.approve-enrollment-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      approveEnrollment(btn.dataset.id, 'a1');
+    btn.addEventListener('click', async () => {
+      await approveEnrollment(btn.dataset.id, 'a1');
       showToast('Enrollment approved!', 'success');
       renderAdminDashboard();
     });
   });
   document.querySelectorAll('.reject-enrollment-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      rejectEnrollment(btn.dataset.id, 'a1');
+    btn.addEventListener('click', async () => {
+      await rejectEnrollment(btn.dataset.id, 'a1');
       showToast('Enrollment rejected', 'info');
       renderAdminDashboard();
     });

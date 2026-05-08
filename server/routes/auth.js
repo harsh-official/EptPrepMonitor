@@ -56,31 +56,6 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// POST /api/auth/demo  — instant demo student (no password required)
-router.post('/demo', async (req, res) => {
-  try {
-    let demo = await User.findOne({ email: 'demo@ept.local' });
-    if (!demo) {
-      demo = await User.create({
-        name: 'Demo Student',
-        email: 'demo@ept.local',
-        role: 'student',
-        rollNo: 'DEMO001',
-        settings: {
-          dailyStudyHours: 6, theme: 'dark',
-          revisionReminder: true, dailyReminder: true,
-          reminderTime: '08:00', streakAlert: true, weeklyReport: true,
-        },
-        streak: { current: 5, longest: 10, lastActive: new Date().toISOString() },
-      });
-    }
-    res.json({ token: makeToken(demo._id), user: safeUser(demo) });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
 // GET /api/auth/me
 router.get('/me', protect, (req, res) => {
   res.json({ user: safeUser(req.user) });

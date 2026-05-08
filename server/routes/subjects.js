@@ -15,8 +15,8 @@ function safe(s) {
 router.get('/', async (req, res) => {
   const filter = { userId: req.user._id };
   if (req.query.courseId) filter.courseId = req.query.courseId;
-  const subjects = await Subject.find(filter);
-  res.json(subjects.map(safe));
+  const subjects = await Subject.find(filter).lean();
+  res.json(subjects.map(s => ({ id: String(s._id), ...s, _id: undefined, __v: undefined, userId: undefined })));
 });
 
 // POST /api/subjects  (create or update)

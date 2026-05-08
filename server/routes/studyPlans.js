@@ -15,8 +15,8 @@ function safe(p) {
 router.get('/', async (req, res) => {
   const filter = { userId: req.user._id };
   if (req.query.date) filter.date = req.query.date;
-  const plans = await StudyPlan.find(filter).sort({ date: 1, startTime: 1 });
-  res.json(plans.map(safe));
+  const plans = await StudyPlan.find(filter).sort({ date: 1, startTime: 1 }).lean();
+  res.json(plans.map(p => ({ id: String(p._id), ...p, _id: undefined, __v: undefined, userId: undefined })));
 });
 
 // POST /api/study-plans  (create or update)

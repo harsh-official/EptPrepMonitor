@@ -14,13 +14,15 @@ export async function renderHome() {
   const longestStreak = user?.streak?.longest || 21;
 
   // Load enrolled courses
-  const approvedCourses = getStudentApprovedCourses(user?.id || 's1');
+  const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  // Load data for selected course
-  const subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
+  // Load data for selected course (parallel — they don't depend on each other)
   const todayStr = new Date().toISOString().split('T')[0];
-  const todayPlans = await getStudyPlans(user?.id || 'demo', todayStr);
+  const [subjects, todayPlans] = await Promise.all([
+    getUserSubjects(user?.id || 'demo', selectedCourseId),
+    getStudyPlans(user?.id || 'demo', todayStr),
+  ]);
   const overallProgress = calculateOverallProgress(subjects);
   const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
   const weeklyData = generateWeeklyData();

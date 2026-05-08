@@ -25,8 +25,16 @@ router.get('/', async (req, res) => {
   if (req.query.studentId) filter.studentId = req.query.studentId;
   if (req.query.courseId)  filter.courseId  = req.query.courseId;
   if (req.query.status)    filter.status    = req.query.status;
-  const enrollments = await Enrollment.find(filter).sort({ requestedAt: -1 });
-  res.json(enrollments.map(safe));
+  const enrollments = await Enrollment.find(filter).sort({ requestedAt: -1 }).lean();
+  res.json(enrollments.map(e => ({
+    id: String(e._id),
+    studentId: String(e.studentId),
+    courseId:  String(e.courseId),
+    status: e.status,
+    requestedAt: e.requestedAt,
+    resolvedAt:  e.resolvedAt,
+    resolvedBy:  e.resolvedBy ? String(e.resolvedBy) : null,
+  })));
 });
 
 // GET /api/enrollments/pending?courseId=  (faculty/admin)

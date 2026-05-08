@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -14,6 +15,7 @@ import userRoutes       from './routes/users.js';
 
 const app = express();
 
+app.use(compression());      // gzip responses — large JSON arrays compress 5-10×
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || '*', credentials: true }));
 app.use(express.json());
 

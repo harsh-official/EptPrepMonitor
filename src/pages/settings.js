@@ -22,11 +22,11 @@ export async function renderSettings() {
 
   let body = '';
   if (std) {
-    body = renderStudentSettings(user, settings, currentTheme, allCourses);
+    body = await renderStudentSettings(user, settings, currentTheme, allCourses);
   } else if (fac) {
     body = renderFacultySettings(user, settings, currentTheme, allCourses);
   } else if (adm) {
-    body = renderAdminSettings(user, settings, currentTheme, allCourses);
+    body = await renderAdminSettings(user, settings, currentTheme, allCourses);
   }
 
   app.innerHTML = `
@@ -113,8 +113,8 @@ function renderAppearanceSection(currentTheme) {
 // ============================================================
 // STUDENT SETTINGS
 // ============================================================
-function renderStudentSettings(user, settings, currentTheme, allCourses) {
-  const myEnrollments = getStudentEnrollments(user?.id || 'demo-user');
+async function renderStudentSettings(user, settings, currentTheme, allCourses) {
+  const myEnrollments = await getStudentEnrollments(user?.id || 'demo-user');
   const enrolledCourseIds = myEnrollments.filter(e => e.status !== 'rejected').map(e => e.courseId);
   const unenrolled = allCourses.filter(c => !enrolledCourseIds.includes(c.id));
 
@@ -340,9 +340,9 @@ function renderFacultySettings(user, settings, currentTheme, allCourses) {
 // ============================================================
 // ADMIN SETTINGS
 // ============================================================
-function renderAdminSettings(user, settings, currentTheme, allCourses) {
+async function renderAdminSettings(user, settings, currentTheme, allCourses) {
   const threshold = getThreshold();
-  const facultyCount = getAllFaculty().length;
+  const facultyCount = (await getAllFaculty()).length;
 
   return `
     ${renderProfileSection(user, { showIdentifiers: false })}
@@ -481,10 +481,10 @@ function initStudentEvents() {
 
   // Course enrollment requests
   document.querySelectorAll('.request-course-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const courseId = btn.dataset.courseId;
       const user = getCurrentUserData();
-      const result = requestEnrollment(user?.id || 'demo-user', courseId);
+      const result = await requestEnrollment(user?.id || 'demo-user', courseId);
       if (result.success) {
         showToast(result.autoApproved ? 'Course approved!' : 'Course enrollment requested! Awaiting approval.', 'success');
         renderSettings();

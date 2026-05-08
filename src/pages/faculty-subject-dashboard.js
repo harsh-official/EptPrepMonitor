@@ -1,6 +1,6 @@
 // Faculty Subject-Wise Dashboard page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
-import { getStudentSubjectRankings, getDemoSubjects, getSubjectActivities, getSubjectMaxPoints } from '../utils/db.js';
+import { getStudentSubjectRankings, getSubjectById, getSubjectActivities, getSubjectMaxPoints } from '../utils/db.js';
 import { isFaculty, isAdmin, getRoleHome } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
@@ -12,8 +12,10 @@ let pageSize = 10;
 export async function renderFacultySubjectDashboard(params) {
   if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
   const subjectId = params?.subjectId;
-  const allSubjects = getDemoSubjects();
-  const subject = allSubjects.find(s => s.id === subjectId);
+  const [subject, ranked] = await Promise.all([
+    getSubjectById(subjectId),
+    getStudentSubjectRankings(subjectId),
+  ]);
 
   if (!subject) {
     document.getElementById('app').innerHTML = `<div class="app-layout">${renderSidebar('faculty-dashboard')}<main class="main-content"><h2>Subject not found</h2><a href="#/faculty">&larr; Back to Dashboard</a></main></div>`;
@@ -24,7 +26,6 @@ export async function renderFacultySubjectDashboard(params) {
   const activities = getSubjectActivities(subject);
   const activityIds = activities.map(a => a.id);
   const subjectMax = getSubjectMaxPoints(subject);
-  const ranked = getStudentSubjectRankings(subjectId);
   currentPage = 1;
 
   const totalStudents = ranked.length;

@@ -1,5 +1,5 @@
 // Student Login page
-import { loginWithEmail, registerWithEmail, loginWithGoogle, setCurrentUserData, getRoleHome } from '../utils/auth.js';
+import { loginWithEmail, registerWithEmail, getRoleHome } from '../utils/auth.js';
 import { getCourses, requestEnrollment } from '../utils/db.js';
 import { showToast, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
@@ -9,7 +9,9 @@ let availableCourses = [];
 
 export async function renderLogin() {
   const app = document.getElementById('app');
-  availableCourses = await getCourses();
+  // Render UI immediately. Courses are only used in register mode for the
+  // checkbox list — fetch them in the background and inject when ready.
+  availableCourses = [];
 
   app.innerHTML = `
     <div class="login-page">
@@ -44,34 +46,19 @@ export async function renderLogin() {
               <input type="password" id="password-input" class="input-field" placeholder="Enter your password" required>
             </div>
 
-            <!-- Course selection (register mode only) -->
+            <!-- Course selection (register mode only) — single course at signup;
+                 additional enrollments can be requested later from Settings. -->
             <div class="input-group" id="course-select-group" style="display: none;">
-              <label>Select Courses <span style="font:var(--font-label-sm);color:var(--on-surface-variant);">(requires approval)</span></label>
-              <div class="course-checkbox-list">
-                ${availableCourses.map(c => `
-                  <label class="course-check-item">
-                    <input type="checkbox" value="${escapeHtml(c.id)}" class="course-checkbox">
-                    <span>${escapeHtml(c.name)}</span>
-                    <span style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description)}</span>
-                  </label>
-                `).join('')}
-              </div>
+              <label for="course-select">Select Course <span style="font:var(--font-label-sm);color:var(--on-surface-variant);">(you can request more later)</span></label>
+              <select id="course-select" class="input-field">
+                <option value="">Loading courses…</option>
+              </select>
             </div>
 
             <div class="login-actions">
               <button type="submit" class="btn btn-primary btn-lg" id="submit-btn">Sign In</button>
-              <div class="login-divider">or</div>
-              <button type="button" class="btn btn-google" id="google-btn">
-                <svg width="18" height="18" viewBox="0 0 18 18"><path d="M17.64 9.2a10 10 0 0 0-.15-1.78H9v3.37h4.84a4.14 4.14 0 0 1-1.8 2.71v2.26h2.9A8.78 8.78 0 0 0 17.64 9.2z" fill="#4285F4"/><path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.9-2.26a5.4 5.4 0 0 1-8.09-2.84H1.04v2.33A9 9 0 0 0 9 18z" fill="#34A853"/><path d="M3.96 10.71a5.4 5.4 0 0 1 0-3.42V4.96H1.04a9 9 0 0 0 0 8.08l2.92-2.33z" fill="#FBBC05"/><path d="M9 3.58c1.32 0 2.5.46 3.44 1.35l2.58-2.58A9 9 0 0 0 1.04 4.96L3.96 7.3A5.36 5.36 0 0 1 9 3.58z" fill="#EA4335"/></svg>
-                Sign in with Google
-              </button>
             </div>
           </form>
-
-          <div class="login-divider" style="margin-top: 16px;">try demo</div>
-          <div style="display: flex; gap: 8px; margin-top: 12px;">
-            <button type="button" class="btn btn-secondary" style="flex:1" id="demo-student-btn">Demo Student</button>
-          </div>
 
           <div class="login-footer" id="auth-footer">
             Don't have an account? <a href="javascript:void(0)" id="toggle-auth">Create Account</a>
@@ -83,13 +70,27 @@ export async function renderLogin() {
 
   isRegisterMode = false;
   initLoginEvents();
+
+  // Background fetch courses; populate dropdown when they arrive.
+  getCourses().then(courses => {
+    availableCourses = courses || [];
+    const select = document.getElementById('course-select');
+    if (!select) return;
+    select.innerHTML = `
+      <option value="">Choose a course…</option>
+      ${availableCourses.map(c => `
+        <option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${c.description ? ' — ' + escapeHtml(c.description) : ''}</option>
+      `).join('')}
+    `;
+  }).catch(() => {
+    const select = document.getElementById('course-select');
+    if (select) select.innerHTML = '<option value="">Could not load courses</option>';
+  });
 }
 
 function initLoginEvents() {
   document.getElementById('toggle-auth')?.addEventListener('click', toggleAuthMode);
   document.getElementById('auth-form')?.addEventListener('submit', handleSubmit);
-  document.getElementById('google-btn')?.addEventListener('click', handleGoogleSignIn);
-  document.getElementById('demo-student-btn')?.addEventListener('click', handleDemoStudentLogin);
 }
 
 function toggleAuthMode() {
@@ -143,24 +144,19 @@ async function handleSubmit(e) {
       submitBtn.textContent = 'Create Account';
       return;
     }
-    const selectedCourses = [...document.querySelectorAll('.course-checkbox:checked')].map(cb => cb.value);
-    if (selectedCourses.length === 0) {
-      showToast('Please select at least one course', 'error');
+    const courseId = document.getElementById('course-select').value;
+    if (!courseId) {
+      showToast('Please select a course', 'error');
       submitBtn.disabled = false;
       submitBtn.textContent = 'Create Account';
       return;
     }
-    result = await registerWithEmail(email, password, name, selectedCourses);
+    result = await registerWithEmail(email, password, name, [courseId]);
     if (result.success) {
-      const userId = result.user?.uid || 'demo-user';
-      let pendingCount = 0;
-      selectedCourses.forEach(courseId => {
-        const res = requestEnrollment(userId, courseId);
-        if (res.success && !res.autoApproved) pendingCount++;
-      });
-      signupToast = pendingCount > 0
-        ? `Account created! 1 course approved, ${pendingCount} pending approval.`
-        : 'Account created! Course approved.';
+      const userId = result.user?.id || result.user?.uid;
+      // First course at signup is auto-approved by the backend.
+      if (userId) await requestEnrollment(userId, courseId);
+      signupToast = 'Account created! You can request additional courses from Settings.';
     }
   } else {
     result = await loginWithEmail(email, password);
@@ -178,34 +174,3 @@ async function handleSubmit(e) {
   }
 }
 
-async function handleGoogleSignIn() {
-  const result = await loginWithGoogle();
-  if (result.success) {
-    showToast('Signed in with Google!', 'success');
-    setTimeout(() => router.navigate(getRoleHome()), 500);
-  } else {
-    showToast(result.error, 'error');
-  }
-}
-
-function handleDemoStudentLogin() {
-  const demoData = {
-    id: 's1',
-    name: 'Harsh Kumar',
-    email: 'harsh@example.com',
-    role: 'student',
-    course: 'GATE CS',
-    courseId: 'gate-cs',
-    courseIds: ['gate-cs'],
-    rollNo: 'CS2024001',
-    enrollmentNo: 'EPT12345',
-    settings: {
-      dailyStudyHours: 6, theme: 'dark', revisionReminder: true,
-      dailyReminder: true, reminderTime: '08:00', streakAlert: true, weeklyReport: true
-    },
-    streak: { current: 12, longest: 21, lastActive: new Date().toISOString() }
-  };
-  setCurrentUserData(demoData);
-  showToast(`Welcome, ${demoData.name}!`, 'success');
-  router.navigate('/home');
-}

@@ -16,8 +16,8 @@ let currentCourse = '';
 export async function renderFacultyDashboard() {
   if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
-  students = await getAllStudents();
-  courses = await getCourses();
+  // Parallel — these calls don't depend on each other
+  [students, courses] = await Promise.all([getAllStudents(), getCourses()]);
   filteredStudents = [...students];
   currentPage = 1;
 
@@ -95,8 +95,11 @@ export async function renderFacultyDashboard() {
 
 function renderStatsCards(list) {
   const total = list.length;
-  const avg = total > 0 ? Math.round(list.reduce((s, st) => s + st.progress, 0) / total) : 0;
-  const active = list.filter(s => s.lastActive.includes('min') || s.lastActive.includes('hr')).length;
+  const avg = total > 0 ? Math.round(list.reduce((s, st) => s + (st.progress || 0), 0) / total) : 0;
+  const active = list.filter(s => {
+    const la = s.lastActive || '';
+    return la.includes('min') || la.includes('hr');
+  }).length;
   const threshold = getThreshold();
   const belowThreshold = list.filter(s => (s.totalPoints || 0) < threshold).length;
   const aboveThreshold = list.filter(s => (s.totalPoints || 0) >= threshold).length;
@@ -108,9 +111,9 @@ function renderStatsCards(list) {
   </div>`;
 }
 
-function renderSubjectChips() {
+async function renderSubjectChips() {
   const courseId = currentCourse || (courses[0]?.id || 'gate-cs');
-  const subjects = getSubjectsByCourse(courseId);
+  const subjects = await getSubjectsByCourse(courseId);
   const area = document.getElementById('subject-chips-area');
   if (!area) return;
   area.innerHTML = `
@@ -125,7 +128,7 @@ function renderSubjectChips() {
   `;
 }
 
-function renderPendingEnrollments() {
+async function renderPendingEnrollments() {
   const area = document.getElementById('pending-enrollments-area');
   if (!area) return;
   const user = getCurrentUserData();
@@ -133,9 +136,11 @@ function renderPendingEnrollments() {
   const facultyCourseIds = user?.courseIds || [];
   let pending = [];
   if (facultyCourseIds.length > 0) {
-    facultyCourseIds.forEach(cid => pending.push(...getPendingEnrollments(cid)));
+    for (const cid of facultyCourseIds) {
+      pending.push(...(await getPendingEnrollments(cid)));
+    }
   } else {
-    pending = getPendingEnrollments();
+    pending = await getPendingEnrollments();
   }
   if (pending.length === 0) { area.innerHTML = ''; return; }
 
@@ -165,15 +170,15 @@ function renderPendingEnrollments() {
 
   // Bind approval buttons
   area.querySelectorAll('.faculty-approve-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      approveEnrollment(btn.dataset.id, user?.id || 'f1');
+    btn.addEventListener('click', async () => {
+      await approveEnrollment(btn.dataset.id, user?.id || 'f1');
       showToast('Enrollment approved!', 'success');
       renderPendingEnrollments();
     });
   });
   area.querySelectorAll('.faculty-reject-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      rejectEnrollment(btn.dataset.id, user?.id || 'f1');
+    btn.addEventListener('click', async () => {
+      await rejectEnrollment(btn.dataset.id, user?.id || 'f1');
       showToast('Enrollment rejected', 'info');
       renderPendingEnrollments();
     });

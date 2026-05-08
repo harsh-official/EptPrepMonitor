@@ -14,8 +14,8 @@ let pageSize = 10;
 export async function renderGlobalDashboard() {
   if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
-  allRankings = getGlobalRankings();
-  courses = await getCourses();
+  // Parallel fetches
+  [allRankings, courses] = await Promise.all([getGlobalRankings(), getCourses()]);
   currentPage = 1;
   currentCourseFilter = '';
 
