@@ -1,11 +1,12 @@
 // Faculty Dashboard page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
-import { getAllStudents, getCourses, getSubjectsByCourse, getThreshold, getPendingEnrollments, approveEnrollment, rejectEnrollment } from '../utils/db.js';
+import { getGlobalRankings, getCourses, getSubjectsByCourse, getThreshold, getPendingEnrollments, approveEnrollment, rejectEnrollment } from '../utils/db.js';
 import { getCurrentUserData, isFaculty, isAdmin, getRoleHome } from '../utils/auth.js';
 import { debounce, getInitials, showToast, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
-let students = [];
+let students = [];        // raw rows from /students/rankings
+let allStudentsRaw = [];  // full unfiltered set, kept for client-side search
 let filteredStudents = [];
 let courses = [];
 let currentSort = 'progress-desc';
@@ -17,7 +18,8 @@ export async function renderFacultyDashboard() {
   if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
   // Parallel — these calls don't depend on each other
-  [students, courses] = await Promise.all([getAllStudents(), getCourses()]);
+  [students, courses] = await Promise.all([getGlobalRankings(), getCourses()]);
+  allStudentsRaw = [...students];
   filteredStudents = [...students];
   currentPage = 1;
 
@@ -96,10 +98,6 @@ export async function renderFacultyDashboard() {
 function renderStatsCards(list) {
   const total = list.length;
   const avg = total > 0 ? Math.round(list.reduce((s, st) => s + (st.progress || 0), 0) / total) : 0;
-  const active = list.filter(s => {
-    const la = s.lastActive || '';
-    return la.includes('min') || la.includes('hr');
-  }).length;
   const threshold = getThreshold();
   const belowThreshold = list.filter(s => (s.totalPoints || 0) < threshold).length;
   const aboveThreshold = list.filter(s => (s.totalPoints || 0) >= threshold).length;
@@ -190,21 +188,12 @@ function sortStudents(list, sortKey) {
   switch (sortKey) {
     case 'progress-desc': return sorted.sort((a, b) => b.progress - a.progress);
     case 'progress-asc': return sorted.sort((a, b) => a.progress - b.progress);
-    case 'lastActive': return sorted.sort((a, b) => parseLastActive(a.lastActive) - parseLastActive(b.lastActive));
+    case 'lastActive':
     case 'lastLogin': return sorted.sort((a, b) => new Date(b.lastLogin || 0) - new Date(a.lastLogin || 0));
     case 'lastDataUpdated': return sorted.sort((a, b) => new Date(b.lastDataUpdated || 0) - new Date(a.lastDataUpdated || 0));
     case 'name': return sorted.sort((a, b) => a.name.localeCompare(b.name));
     default: return sorted;
   }
-}
-
-function parseLastActive(str) {
-  if (!str) return 99999;
-  const num = parseInt(str) || 0;
-  if (str.includes('min')) return num;
-  if (str.includes('hr')) return num * 60;
-  if (str.includes('day')) return num * 1440;
-  return 99999;
 }
 
 function applyFiltersAndRender() {
@@ -258,6 +247,10 @@ function applyFiltersAndRender() {
   bindRows();
 }
 
+function fmtDate(d) {
+  return d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
+}
+
 function renderRows(list) {
   const threshold = getThreshold();
   return list.map(s => {
@@ -267,18 +260,23 @@ function renderRows(list) {
     <td><div style="display:flex;align-items:center;gap:10px"><div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div><div><div style="font-weight:500">${escapeHtml(s.name)}${below ? ' <span style="color:var(--danger);font:var(--font-label-sm)">&#9888; Below</span>' : ''}</div><div style="font:var(--font-label-sm);color:var(--on-surface-variant)">${escapeHtml(s.email)}</div></div></div></td>
     <td>${escapeHtml(s.rollNo)}</td>
     <td><div style="display:flex;align-items:center;gap:8px"><div class="progress-bar-wrapper" style="width:80px"><div class="progress-bar-fill ${progress >= 60 ? 'success' : progress >= 30 ? 'warning' : 'danger'}" style="width:${progress}%"></div></div><span>${progress}%</span></div></td>
-    <td>\uD83D\uDD25 ${Number(s.streak) || 0}</td><td>${escapeHtml(s.lastActive)}</td><td>${s.lastDataUpdated ? new Date(s.lastDataUpdated).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-'}</td></tr>`;
+    <td>\uD83D\uDD25 ${Number(s.streak) || 0}</td><td>${fmtDate(s.lastLogin)}</td><td>${fmtDate(s.lastDataUpdated)}</td></tr>`;
   }).join('');
 }
 
 function initEvents() {
-  // Search
-  document.getElementById('student-search')?.addEventListener('input', debounce(async e => {
-    const q = e.target.value.trim();
-    students = await getAllStudents(q);
+  // Search (client-side over the rankings result)
+  document.getElementById('student-search')?.addEventListener('input', debounce(e => {
+    const q = e.target.value.trim().toLowerCase();
+    students = q
+      ? allStudentsRaw.filter(s =>
+          (s.name || '').toLowerCase().includes(q) ||
+          (s.rollNo || '').toLowerCase().includes(q) ||
+          (s.email || '').toLowerCase().includes(q))
+      : [...allStudentsRaw];
     currentPage = 1;
     applyFiltersAndRender();
-  }, 300));
+  }, 200));
 
   // Sort
   document.getElementById('sort-select')?.addEventListener('change', (e) => {

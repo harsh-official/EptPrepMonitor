@@ -296,7 +296,11 @@ export async function getSubjectsByCourse(courseId) {
   return getCourseSubjectTemplates(courseId);
 }
 
-export async function getSubjectById(/* subjectId */)     { return null; }
+export async function getSubjectById(subjectId) {
+  if (!subjectId) return null;
+  try { return await api.get(`/course-subjects/${subjectId}`); }
+  catch { return null; }
+}
 
 export async function getStudentSubjectRankings(subjectId) {
   if (!subjectId) return [];

@@ -15,7 +15,7 @@ export async function renderFacultyStudentView(params) {
   const weekly = generateWeeklyData();
   const maxH = Math.max(...weekly.map(d => d.hours), 1);
   const name = student.name || 'Student';
-  const streak = student.streak || 12;
+  const streak = Number(student.streak?.current) || 0;
 
   const subProgress = subjects.map(s => ({
     name: s.name.length > 15 ? s.name.substring(0, 15) + '\u2026' : s.name,

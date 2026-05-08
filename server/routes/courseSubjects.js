@@ -22,6 +22,14 @@ router.get('/', async (req, res) => {
   res.json(templates.map(t => ({ id: String(t._id), ...t, _id: undefined, __v: undefined })));
 });
 
+// GET /api/course-subjects/:id
+router.get('/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const t = await CourseSubject.findById(req.params.id).lean();
+  if (!t) return res.status(404).json({ error: 'Not found' });
+  res.json({ id: String(t._id), ...t, _id: undefined, __v: undefined });
+});
+
 // POST /api/course-subjects  (admin) — create or update template, then propagate
 router.post('/', requireRole('admin'), async (req, res) => {
   try {

@@ -3,6 +3,8 @@ import User from '../models/User.js';
 import Subject from '../models/Subject.js';
 import StudyPlan from '../models/StudyPlan.js';
 import Enrollment from '../models/Enrollment.js';
+import Course from '../models/Course.js';
+import CourseSubject from '../models/CourseSubject.js';
 import { protect, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -40,45 +42,85 @@ router.get('/', requireRole('faculty', 'admin'), async (req, res) => {
 });
 
 // GET /api/students/rankings?courseId=  — accessible to any authenticated user.
-// Aggregates total points across all the student's subjects (optionally scoped to courseId).
+// Returns one row per (student × course) with totalPoints, progress%, course, streak.
 router.get('/rankings', async (req, res) => {
   const courseId = req.query.courseId;
 
-  // If courseId is given, restrict to enrolled+approved students for that course.
-  let studentFilter = { role: 'student' };
-  if (courseId) {
-    const enrolled = await Enrollment.find({ courseId, status: 'approved' }).select('studentId');
-    studentFilter._id = { $in: enrolled.map(e => e.studentId) };
+  // Load courses + per-course max-points from CourseSubject templates.
+  const allCourses = await Course.find().lean();
+  const courseById = new Map(allCourses.map(c => [String(c._id), c]));
+  const templates  = await CourseSubject.find().lean();
+  const maxByCourse = new Map();
+  for (const t of templates) {
+    const m = (t.activities || []).reduce((s, a) => s + (Number(a.max) || 0), 0);
+    maxByCourse.set(String(t.courseId), (maxByCourse.get(String(t.courseId)) || 0) + m);
   }
-  const students = await User.find(studentFilter).select('-password').lean();
 
-  // Compute totals via a single aggregation across all matching userIds.
-  const ids = students.map(s => s._id);
-  const subjFilter = { userId: { $in: ids } };
-  if (courseId) subjFilter.courseId = courseId;
-  const subjects = await Subject.find(subjFilter).select('userId activities').lean();
-  const totalsByUser = new Map();
+  // Find approved enrollments to determine each student's course(s).
+  const enrollFilter = { status: 'approved' };
+  if (courseId) enrollFilter.courseId = courseId;
+  const enrollments = await Enrollment.find(enrollFilter).lean();
+  const studentIds = [...new Set(enrollments.map(e => String(e.studentId)))];
+
+  if (studentIds.length === 0) return res.json([]);
+
+  const students = await User.find({ _id: { $in: studentIds }, role: 'student' })
+    .select('-password').lean();
+  const studentById = new Map(students.map(s => [String(s._id), s]));
+
+  // Aggregate per (userId, courseId).
+  const subjects = await Subject.find({
+    userId:   { $in: studentIds },
+    ...(courseId ? { courseId } : {}),
+  }).select('userId courseId activities updatedAt').lean();
+
+  const totalsByKey = new Map();        // key = userId::courseId
+  const lastUpdateByKey = new Map();
   for (const s of subjects) {
+    const key = `${s.userId}::${s.courseId}`;
     const t = (s.activities || []).reduce((sum, a) => sum + (Number(a.value) || 0), 0);
-    totalsByUser.set(String(s.userId), (totalsByUser.get(String(s.userId)) || 0) + t);
+    totalsByKey.set(key, (totalsByKey.get(key) || 0) + t);
+    const prev = lastUpdateByKey.get(key);
+    if (!prev || (s.updatedAt && new Date(s.updatedAt) > new Date(prev))) {
+      lastUpdateByKey.set(key, s.updatedAt);
+    }
   }
 
-  const result = students.map(s => ({
-    id:           String(s._id),
-    name:         s.name,
-    rollNo:       s.rollNo || '',
-    email:        s.email,
-    streak:       s.streak?.current || 0,
-    totalPoints:  totalsByUser.get(String(s._id)) || 0,
-  }));
+  const result = enrollments.map(e => {
+    const u  = studentById.get(String(e.studentId));
+    if (!u) return null;
+    const cid = String(e.courseId);
+    const c   = courseById.get(cid);
+    const key = `${e.studentId}::${cid}`;
+    const totalPoints = totalsByKey.get(key) || 0;
+    const courseMax   = maxByCourse.get(cid) || 0;
+    const progress    = courseMax > 0 ? Math.round((totalPoints / courseMax) * 100) : 0;
+    return {
+      id:              String(u._id),
+      name:            u.name,
+      rollNo:          u.rollNo || '',
+      email:           u.email,
+      streak:          u.streak?.current || 0,
+      lastLogin:       u.lastLogin || null,
+      lastDataUpdated: lastUpdateByKey.get(key) || null,
+      courseId:        cid,
+      course:          c?.name || cid,
+      totalPoints,
+      courseMax,
+      progress,
+    };
+  }).filter(Boolean);
+
   result.sort((a, b) => b.totalPoints - a.totalPoints);
   res.json(result);
 });
 
 // GET /api/students/subject-rankings/:subjectId
-// Returns all students' progress on the same-named subject (template) as the given subject.
+// Accepts either a Subject doc id OR a CourseSubject template id, and returns
+// all students' progress on the matching (courseId, name) subject.
 router.get('/subject-rankings/:subjectId', async (req, res) => {
-  const ref = await Subject.findById(req.params.subjectId).lean();
+  let ref = await Subject.findById(req.params.subjectId).lean().catch(() => null);
+  if (!ref) ref = await CourseSubject.findById(req.params.subjectId).lean().catch(() => null);
   if (!ref) return res.json([]);
   const peers = await Subject.find({
     courseId: ref.courseId,
