@@ -6,7 +6,7 @@ import Enrollment from '../models/Enrollment.js';
 import { protect, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
-router.use(protect, requireRole('faculty', 'admin'));
+router.use(protect);
 
 function safeUser(u) {
   const obj = u.toObject ? u.toObject() : { ...u };
@@ -19,8 +19,8 @@ function safeDoc(d) {
   return { id: String(_id), ...rest };
 }
 
-// GET /api/students?search=&courseId=
-router.get('/', async (req, res) => {
+// GET /api/students?search=&courseId=  (faculty/admin)
+router.get('/', requireRole('faculty', 'admin'), async (req, res) => {
   const { search, courseId } = req.query;
   const filter = { role: 'student' };
   if (search) {
@@ -39,30 +39,76 @@ router.get('/', async (req, res) => {
   res.json(students.map(safeUser));
 });
 
-// GET /api/students/rankings  (must come before /:id)
+// GET /api/students/rankings?courseId=  — accessible to any authenticated user.
+// Aggregates total points across all the student's subjects (optionally scoped to courseId).
 router.get('/rankings', async (req, res) => {
-  const students = await User.find({ role: 'student' }).select('-password');
-  const result = await Promise.all(students.map(async s => {
-    const subjects = await Subject.find({ userId: s._id });
-    const totalPoints = subjects.reduce((sum, subj) =>
-      sum + (subj.activities || []).reduce((t, a) => t + (Number(a.value) || 0), 0), 0);
-    return { ...safeUser(s), totalPoints };
+  const courseId = req.query.courseId;
+
+  // If courseId is given, restrict to enrolled+approved students for that course.
+  let studentFilter = { role: 'student' };
+  if (courseId) {
+    const enrolled = await Enrollment.find({ courseId, status: 'approved' }).select('studentId');
+    studentFilter._id = { $in: enrolled.map(e => e.studentId) };
+  }
+  const students = await User.find(studentFilter).select('-password').lean();
+
+  // Compute totals via a single aggregation across all matching userIds.
+  const ids = students.map(s => s._id);
+  const subjFilter = { userId: { $in: ids } };
+  if (courseId) subjFilter.courseId = courseId;
+  const subjects = await Subject.find(subjFilter).select('userId activities').lean();
+  const totalsByUser = new Map();
+  for (const s of subjects) {
+    const t = (s.activities || []).reduce((sum, a) => sum + (Number(a.value) || 0), 0);
+    totalsByUser.set(String(s.userId), (totalsByUser.get(String(s.userId)) || 0) + t);
+  }
+
+  const result = students.map(s => ({
+    id:           String(s._id),
+    name:         s.name,
+    rollNo:       s.rollNo || '',
+    email:        s.email,
+    streak:       s.streak?.current || 0,
+    totalPoints:  totalsByUser.get(String(s._id)) || 0,
   }));
-  res.json(result.sort((a, b) => b.totalPoints - a.totalPoints));
+  result.sort((a, b) => b.totalPoints - a.totalPoints);
+  res.json(result);
 });
 
-// GET /api/students/subject-rankings/:subjectName?courseId=
+// GET /api/students/subject-rankings/:subjectId
+// Returns all students' progress on the same-named subject (template) as the given subject.
 router.get('/subject-rankings/:subjectId', async (req, res) => {
-  const subjects = await Subject.find({ _id: req.params.subjectId });
-  const result = subjects.map(s => ({
-    ...safeDoc(s),
-    total: (s.activities || []).reduce((t, a) => t + (Number(a.value) || 0), 0),
-  }));
-  res.json(result.sort((a, b) => b.total - a.total));
+  const ref = await Subject.findById(req.params.subjectId).lean();
+  if (!ref) return res.json([]);
+  const peers = await Subject.find({
+    courseId: ref.courseId,
+    name:     ref.name,
+  }).lean();
+  const userIds = peers.map(p => p.userId);
+  const users = await User.find({ _id: { $in: userIds } }).select('name rollNo streak').lean();
+  const userMap = new Map(users.map(u => [String(u._id), u]));
+
+  const result = peers.map(p => {
+    const u = userMap.get(String(p.userId)) || {};
+    const activityPoints = Object.fromEntries(
+      (p.activities || []).map(a => [a.id, Number(a.value) || 0])
+    );
+    const subjectTotal = (p.activities || []).reduce((s, a) => s + (Number(a.value) || 0), 0);
+    return {
+      id:        String(p.userId),
+      name:      u.name || 'Student',
+      rollNo:    u.rollNo || '',
+      streak:    u.streak?.current || 0,
+      activityPoints,
+      subjectTotal,
+    };
+  });
+  result.sort((a, b) => b.subjectTotal - a.subjectTotal);
+  res.json(result);
 });
 
-// GET /api/students/:id
-router.get('/:id', async (req, res) => {
+// GET /api/students/:id  (faculty/admin)
+router.get('/:id', requireRole('faculty', 'admin'), async (req, res) => {
   const student = await User.findById(req.params.id).select('-password');
   if (!student) return res.status(404).json({ error: 'Not found' });
   const subjects  = await Subject.find({ userId: req.params.id });

@@ -2,14 +2,13 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import {
   getCourses, saveCourse, deleteCourse,
-  getSubjectsByCourse,
+  getCourseSubjectTemplates, saveCourseSubjectTemplate, deleteCourseSubjectTemplate,
   getSubjectActivities, getSubjectMaxPoints,
-  saveSubject, deleteSubject,
-  addSubjectActivity, updateSubjectActivity, deleteSubjectActivity,
+  getDefaultActivities,
   getThreshold, setThreshold,
   getPendingEnrollments, approveEnrollment, rejectEnrollment,
   getAllFaculty, createFaculty, deleteFaculty,
-  getAllStudents,
+  getGlobalRankings,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { router } from '../router.js';
@@ -30,10 +29,11 @@ export async function renderAdminDashboard() {
   const app = document.getElementById('app');
   // Parallel fetches — independent calls
   [courses, allFacultyList, pendingEnrollmentsList, allStudents] = await Promise.all([
-    getCourses(), getAllFaculty(), getPendingEnrollments(), getAllStudents()
+    getCourses(), getAllFaculty(), getPendingEnrollments(), getGlobalRankings()
   ]);
-  // allSubjects is course-template scoped; backend endpoint not yet provided
-  allSubjects = [];
+  // Load course-subject templates for every course in parallel.
+  const templateLists = await Promise.all(courses.map(c => getCourseSubjectTemplates(c.id)));
+  allSubjects = templateLists.flat();
 
   const totalFaculty = allFacultyList.length;
   const totalStudents = allStudents.length;
@@ -211,7 +211,7 @@ export async function renderAdminDashboard() {
                   <th>User</th>
                   <th>Role</th>
                   <th>Course</th>
-                  <th>Progress</th>
+                  <th>Total Points</th>
                   <th>Last Login</th>
                 </tr>
               </thead>
@@ -322,10 +322,10 @@ function renderUsersRows() {
   const facultyUsers = allFacultyList.map(f => ({
     ...f,
     course: (f.courseIds || []).map(cid => courses.find(c => c.id === cid)?.name || cid).join(', ') || '-',
-    progress: null,
+    totalPoints: null,
   }));
   const users = [
-    ...allStudents.map(s => ({ ...s, role: 'student' })),
+    ...allStudents.map(s => ({ ...s, role: 'student', course: '-' })),
     ...facultyUsers,
   ];
   return users.map(u => {
@@ -344,7 +344,7 @@ function renderUsersRows() {
         </td>
         <td><span class="badge ${roleBadgeClass}">${escapeHtml(u.role)}</span></td>
         <td>${escapeHtml(u.course || '-')}</td>
-        <td>${u.progress != null ? (Number(u.progress) || 0) + '%' : '-'}</td>
+        <td>${u.totalPoints != null ? Number(u.totalPoints) || 0 : '-'}</td>
         <td>${loginTime}</td>
       </tr>
     `;
@@ -469,8 +469,8 @@ function initAdminEvents() {
       const id = btn.dataset.id;
       const s = allSubjects.find(x => x.id === id);
       if (!s) return;
-      if (!confirm(`Delete subject "${s.name}"?`)) return;
-      await deleteSubject(id);
+      if (!confirm(`Delete subject "${s.name}"? This will remove it for all enrolled students.`)) return;
+      await deleteCourseSubjectTemplate(id);
       expandedSubjectIds.delete(id);
       showToast('Subject removed', 'success');
       renderAdminDashboard();
@@ -485,7 +485,7 @@ function initAdminEvents() {
     });
   });
 
-  // Edit activity max inline (save on blur)
+  // Edit activity max inline (save on blur) — re-saves whole template.
   document.querySelectorAll('.activity-max-input').forEach(inp => {
     inp.addEventListener('click', e => e.stopPropagation());
     inp.addEventListener('blur', async () => {
@@ -497,7 +497,15 @@ function initAdminEvents() {
         renderAdminDashboard();
         return;
       }
-      const res = await updateSubjectActivity(subjectId, activityId, { max: newMax });
+      const subj = allSubjects.find(s => s.id === subjectId);
+      if (!subj) return;
+      const activities = (subj.activities || []).map(a =>
+        a.id === activityId ? { ...a, max: newMax } : a
+      );
+      const res = await saveCourseSubjectTemplate({
+        id: subj.id, name: subj.name, color: subj.color, courseId: subj.courseId,
+        activities: activities.map(({ id, label, max }) => ({ id, label, max })),
+      });
       if (res?.success) {
         showToast('Activity updated', 'success');
         renderAdminDashboard();
@@ -515,12 +523,22 @@ function initAdminEvents() {
       const subjectId = btn.dataset.subjectId;
       const activityId = btn.dataset.activityId;
       if (!confirm('Delete this activity?')) return;
-      const res = await deleteSubjectActivity(subjectId, activityId);
+      const subj = allSubjects.find(s => s.id === subjectId);
+      if (!subj) return;
+      const activities = (subj.activities || []).filter(a => a.id !== activityId);
+      if (activities.length === 0) {
+        showToast('Cannot delete — a subject must have at least one activity', 'error');
+        return;
+      }
+      const res = await saveCourseSubjectTemplate({
+        id: subj.id, name: subj.name, color: subj.color, courseId: subj.courseId,
+        activities: activities.map(({ id, label, max }) => ({ id, label, max })),
+      });
       if (res?.success) {
         showToast('Activity deleted', 'success');
         renderAdminDashboard();
       } else {
-        showToast('Cannot delete — a subject must have at least one activity', 'error');
+        showToast('Could not delete activity', 'error');
       }
     });
   });
@@ -603,14 +621,17 @@ function showAddSubjectModal(courseId) {
       const name = document.getElementById('new-sub-name')?.value?.trim();
       const color = document.getElementById('new-sub-color')?.value || '#818cf8';
       if (!name) { showToast('Please enter a subject name', 'error'); return; }
-      const res = await saveSubject('a1', { name, color, isCustom: false, courseId });
+      const res = await saveCourseSubjectTemplate({
+        name, color, courseId,
+        activities: getDefaultActivities().map(({ id, label, max }) => ({ id, label, max })),
+      });
       if (res?.success) {
         expandedCourseIds.add(courseId);
         if (res.id) expandedSubjectIds.add(res.id);
         showToast(`${name} added!`, 'success');
         renderAdminDashboard();
       } else {
-        showToast('Could not add subject', 'error');
+        showToast(res?.error || 'Could not add subject', 'error');
       }
     }}
   ]);
@@ -635,13 +656,12 @@ function showEditSubjectModal(subject) {
       const name = document.getElementById('edit-sub-name')?.value?.trim();
       const color = document.getElementById('edit-sub-color')?.value || '#818cf8';
       if (!name) { showToast('Please enter a subject name', 'error'); return; }
-      const res = await saveSubject('a1', {
+      const res = await saveCourseSubjectTemplate({
         id: subject.id,
         name,
         color,
-        isCustom: !!subject.isCustom,
         courseId: subject.courseId,
-        activities: subject.activities,
+        activities: (subject.activities || []).map(({ id, label, max }) => ({ id, label, max })),
       });
       if (res?.success) {
         showToast('Subject updated', 'success');
@@ -673,7 +693,17 @@ function showAddActivityModal(subjectId) {
         showToast('Max must be between 1 and 100', 'error');
         return;
       }
-      const res = await addSubjectActivity(subjectId, { label, max });
+      const subj = allSubjects.find(s => s.id === subjectId);
+      if (!subj) { showToast('Subject not found', 'error'); return; }
+      const newId = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || ('act-' + Date.now());
+      const activities = [
+        ...(subj.activities || []).map(({ id, label, max }) => ({ id, label, max })),
+        { id: newId, label, max },
+      ];
+      const res = await saveCourseSubjectTemplate({
+        id: subj.id, name: subj.name, color: subj.color, courseId: subj.courseId,
+        activities,
+      });
       if (res?.success) {
         expandedSubjectIds.add(subjectId);
         showToast(`${label} added!`, 'success');

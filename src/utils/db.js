@@ -267,18 +267,45 @@ export async function deleteCourse(courseId) {
 }
 
 // ============================================================
-// SUBJECT QUERIES
+// COURSE-SUBJECT TEMPLATES (admin-managed, propagate to enrolled students)
 // ============================================================
-// These previously returned demo data. With real Atlas, subject lists
-// are scoped per-user; cross-user/course-template subject queries
-// require a backend endpoint that doesn't exist yet. Return empty
-// arrays so callers degrade gracefully (empty list rendered).
-export async function getSubjectsByCourse(/* courseId */) { return []; }
-export async function getSubjectById(/* subjectId */)     { return null; }
-export async function getStudentSubjectRankings(/* subjectId */) { return []; }
+export async function getCourseSubjectTemplates(courseId) {
+  const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
+  return _cachedGet(`/course-subjects${qs}`);
+}
 
-export async function getGlobalRankings() {
-  return _cachedGet('/students/rankings');
+export async function saveCourseSubjectTemplate(template) {
+  if (!_isAdmin()) return _denied();
+  const result = await api.post('/course-subjects', template);
+  _invalidate('/course-subjects');
+  _invalidate('/subjects');
+  return result;
+}
+
+export async function deleteCourseSubjectTemplate(templateId) {
+  if (!_isAdmin()) return _denied();
+  const result = await api.delete(`/course-subjects/${templateId}`);
+  _invalidate('/course-subjects');
+  _invalidate('/subjects');
+  return result;
+}
+
+// Course-scoped subject list for admin dashboard — pulls templates.
+export async function getSubjectsByCourse(courseId) {
+  if (!courseId) return [];
+  return getCourseSubjectTemplates(courseId);
+}
+
+export async function getSubjectById(/* subjectId */)     { return null; }
+
+export async function getStudentSubjectRankings(subjectId) {
+  if (!subjectId) return [];
+  return _cachedGet(`/students/subject-rankings/${subjectId}`);
+}
+
+export async function getGlobalRankings(courseId) {
+  const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
+  return _cachedGet(`/students/rankings${qs}`);
 }
 
 // ============================================================
@@ -369,13 +396,15 @@ export async function getAllFaculty() {
 // ============================================================
 // CHART HELPERS (pure, no I/O)
 // ============================================================
+// Daily activity is not tracked yet — return zeroed data so the heatmap
+// renders as an empty grid instead of misleading randomized values.
 export function generateHeatmapData() {
   const data = [];
   const now = new Date();
   for (let i = 89; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(d.getDate() - i);
-    data.push({ date: d.toISOString().split('T')[0], level: Math.random() > 0.3 ? Math.floor(Math.random() * 4) + 1 : 0 });
+    data.push({ date: d.toISOString().split('T')[0], level: 0 });
   }
   return data;
 }
@@ -383,9 +412,6 @@ export function generateHeatmapData() {
 export function generateWeeklyData() {
   const days  = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const today = new Date().getDay();
-  return days.map((day, i) => ({
-    day,
-    hours:   i <= (today === 0 ? 6 : today - 1) ? +(Math.random() * 6 + 1).toFixed(1) : 0,
-    isToday: i === (today === 0 ? 6 : today - 1),
-  }));
+  const todayIdx = today === 0 ? 6 : today - 1;
+  return days.map((day, i) => ({ day, hours: 0, isToday: i === todayIdx }));
 }

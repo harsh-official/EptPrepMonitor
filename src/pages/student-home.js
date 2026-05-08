@@ -10,8 +10,8 @@ export async function renderHome() {
   const app = document.getElementById('app');
   const user = getCurrentUserData();
   const name = user?.name?.split(' ')[0] || 'Student';
-  const streak = user?.streak?.current || 12;
-  const longestStreak = user?.streak?.longest || 21;
+  const streak = Number(user?.streak?.current) || 0;
+  const longestStreak = Number(user?.streak?.longest) || 0;
 
   // Load enrolled courses
   const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');

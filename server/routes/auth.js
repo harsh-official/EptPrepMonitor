@@ -24,6 +24,19 @@ router.post('/login', async (req, res) => {
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
+    // Update streak based on lastActive date (per-day, in UTC).
+    const today = new Date().toISOString().split('T')[0];
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    if (!user.streak) user.streak = { current: 0, longest: 0, lastActive: null };
+    const last = user.streak.lastActive || null;
+    if (last !== today) {
+      user.streak.current = (last === yesterday) ? (user.streak.current || 0) + 1 : 1;
+      if (user.streak.current > (user.streak.longest || 0)) {
+        user.streak.longest = user.streak.current;
+      }
+      user.streak.lastActive = today;
+      user.markModified('streak');
+    }
     user.lastLogin = new Date();
     await user.save();
     res.json({ token: makeToken(user._id), user: safeUser(user) });

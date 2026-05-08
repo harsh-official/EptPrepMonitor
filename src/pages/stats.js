@@ -1,7 +1,7 @@
 // Stats, Comparison & Achievements page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses } from '../utils/db.js';
+import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses, getGlobalRankings } from '../utils/db.js';
 import { escapeHtml, getInitials } from '../utils/ui.js';
 
 let selectedCourseId = '';
@@ -14,20 +14,26 @@ export async function renderStats() {
   const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  const subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
+  // Parallel fetches: subjects + course-scoped rankings.
+  const [subjects, students] = await Promise.all([
+    getUserSubjects(user?.id || 'demo', selectedCourseId),
+    selectedCourseId ? getGlobalRankings(selectedCourseId) : Promise.resolve([]),
+  ]);
   const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
-  const streak = user?.streak?.current || 12;
-  const longestStreak = user?.streak?.longest || 21;
+  const streak = Number(user?.streak?.current) || 0;
+  const longestStreak = Number(user?.streak?.longest) || 0;
   const heatmapData = generateHeatmapData();
   const overallProgress = calculateOverallProgress(subjects);
 
-  // Rankings - course-wise only
-  const userCourseId = selectedCourseId || user?.courseId || 'gate-cs';
+  // Rankings — course-scoped, sourced from /api/students/rankings.
+  const userCourseId = selectedCourseId || user?.courseId || '';
   const selectedCourseObj = approvedCourses.find(c => c.id === userCourseId);
-  const userCourse = selectedCourseObj?.name || user?.course || 'GATE CS';
-  // Peer rankings require a backend endpoint accessible to students; not yet wired.
-  const students = [];
-  const myRank = 0;
+  const userCourse = selectedCourseObj?.name || 'Your course';
+  const myIdx = students.findIndex(s => s.id === user?.id);
+  const myRank = myIdx >= 0 ? myIdx + 1 : 0;
+
+  // Compute course max-points from this student's subject set (assumes templates are uniform).
+  const courseMaxPoints = subjects.reduce((sum, s) => sum + getSubjectMaxPoints(s), 0);
 
   // Subject progress data
   const subjectProgress = subjects.map(s => ({
@@ -150,9 +156,11 @@ export async function renderStats() {
               </thead>
               <tbody>
                 ${students.slice(0, 10).map((s, i) => {
-                  const progress = Number(s.progress) || 0;
+                  const progress = courseMaxPoints > 0
+                    ? Math.round(((Number(s.totalPoints) || 0) / courseMaxPoints) * 100)
+                    : 0;
                   return `
-                  <tr class="${s.name === (user?.name || 'Harsh Kumar') ? 'highlight' : ''}">
+                  <tr class="${s.id === user?.id ? 'highlight' : ''}">
                     <td>
                       ${i < 3 ? `<div class="rank-badge rank-${i + 1}">${i + 1}</div>` : `<span style="padding-left: 8px;">${i + 1}</span>`}
                     </td>
@@ -238,8 +246,8 @@ export async function renderStats() {
     `;
 
     const ranked = await getStudentSubjectRankings(subjectId);
-    const myName = user?.name || 'Harsh Kumar';
-    const myIdx = ranked.findIndex(s => s.name === myName);
+    const myId = user?.id;
+    const myIdx = ranked.findIndex(s => s.id === myId);
 
     const top10 = ranked.slice(0, 10);
     const showMe = myIdx >= 10 ? ranked[myIdx] : null;
@@ -249,7 +257,7 @@ export async function renderStats() {
     ).join('');
 
     tbody.innerHTML = top10.map((s, i) => `
-      <tr class="${s.name === myName ? 'highlight' : ''}">
+      <tr class="${s.id === myId ? 'highlight' : ''}">
         <td>${i < 3 ? `<div class="rank-badge rank-${i + 1}">${i + 1}</div>` : `<span style="padding-left: 8px;">${i + 1}</span>`}</td>
         <td>
           <div style="display: flex; align-items: center; gap: 10px;">

@@ -16,6 +16,7 @@ export async function renderSyllabus() {
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
   subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
+  const canManageSubjects = user?.role === 'admin' || user?.role === 'faculty';
   const overallProgress = calculateOverallProgress(subjects);
   const totalPoints = subjects.reduce((s, sub) => s + getSubjectTotalPoints(sub), 0);
   const maxPoints = subjects.reduce((s, sub) => s + getSubjectMaxPoints(sub), 0);
@@ -35,7 +36,7 @@ export async function renderSyllabus() {
               ${approvedCourses.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selectedCourseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
             </select>
             ` : ''}
-            <button class="btn btn-primary" id="add-subject-btn">+ Add Subject</button>
+            ${canManageSubjects ? `<button class="btn btn-primary" id="add-subject-btn">+ Add Subject</button>` : ''}
           </div>
         </div>
 
