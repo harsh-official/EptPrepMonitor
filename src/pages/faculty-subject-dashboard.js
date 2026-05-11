@@ -1,7 +1,7 @@
 // Faculty Subject-Wise Dashboard page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getStudentSubjectRankings, getSubjectById, getSubjectActivities, getSubjectMaxPoints } from '../utils/db.js';
-import { isFaculty, isAdmin, getRoleHome } from '../utils/auth.js';
+import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
@@ -10,7 +10,7 @@ let currentPage = 1;
 let pageSize = 10;
 
 export async function renderFacultySubjectDashboard(params) {
-  if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
+  if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const subjectId = params?.subjectId;
   const [subject, ranked] = await Promise.all([
     getSubjectById(subjectId),
@@ -18,7 +18,7 @@ export async function renderFacultySubjectDashboard(params) {
   ]);
 
   if (!subject) {
-    document.getElementById('app').innerHTML = `<div class="app-layout">${renderSidebar('faculty-dashboard')}<main class="main-content"><h2>Subject not found</h2><a href="#/faculty">&larr; Back to Dashboard</a></main></div>`;
+    document.getElementById('app').innerHTML = `<div class="app-layout">${renderSidebar('faculty-dashboard')}<main class="main-content"><h2>Subject not found</h2><a href="#/admin">&larr; Back to Dashboard</a></main></div>`;
     initSidebarEvents();
     return;
   }
@@ -38,7 +38,7 @@ export async function renderFacultySubjectDashboard(params) {
     ${renderSidebar('faculty-dashboard')}
     <main class="main-content">
       <div style="margin-bottom:var(--space-lg)">
-        <a href="#/faculty" style="font:var(--font-label-lg);color:var(--on-surface-variant);display:inline-flex;align-items:center;gap:6px">&larr; Back to Dashboard</a>
+        <a href="#/admin" style="font:var(--font-label-lg);color:var(--on-surface-variant);display:inline-flex;align-items:center;gap:6px">&larr; Back to Dashboard</a>
       </div>
 
       <div class="page-header">
@@ -146,7 +146,7 @@ export async function renderFacultySubjectDashboard(params) {
     if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
 
     // Bind row clicks
-    document.querySelectorAll('.srow').forEach(r => r.addEventListener('click', () => router.navigate(`/faculty/student/${r.dataset.sid}`)));
+    document.querySelectorAll('.srow').forEach(r => r.addEventListener('click', () => router.navigate(`/admin/student/${r.dataset.sid}`)));
   }
 
   renderTable();

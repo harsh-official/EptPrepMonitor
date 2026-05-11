@@ -8,7 +8,6 @@ import { getCurrentUserData } from './auth.js';
 function _role()             { return getCurrentUserData()?.role; }
 function _currentId()        { return getCurrentUserData()?.id; }
 function _isAdmin()          { return _role() === 'admin'; }
-function _isFacultyOrAdmin() { const r = _role(); return r === 'faculty' || r === 'admin'; }
 function _denied()           { return { success: false, error: 'Not found' }; }
 
 // ============================================================
@@ -132,7 +131,7 @@ function _slugify(name) {
 }
 
 export async function saveSubject(userId, subject) {
-  if (!_isFacultyOrAdmin() && userId !== _currentId()) return _denied();
+  if (!_isAdmin() && userId !== _currentId()) return _denied();
   if (!subject || typeof subject !== 'object') return _denied();
   const name = String(subject.name || '').trim();
   if (!name || name.length > 80) return _denied();
@@ -190,7 +189,7 @@ export async function getStudyPlans(userId, dateStr) {
 }
 
 export async function saveStudyPlan(userId, plan) {
-  if (!_isFacultyOrAdmin() && userId !== _currentId()) return _denied();
+  if (!_isAdmin() && userId !== _currentId()) return _denied();
   const result = await api.post('/study-plans', plan);
   _invalidate('/study-plans');
   return result;
@@ -206,13 +205,13 @@ export async function deleteStudyPlan(planId) {
 // STUDENTS  (faculty / admin only)
 // ============================================================
 export async function getAllStudents(searchQuery = '') {
-  if (!_isFacultyOrAdmin()) return [];
+  if (!_isAdmin()) return [];
   const qs = searchQuery ? `?search=${encodeURIComponent(searchQuery)}` : '';
   return _cachedGet(`/students${qs}`);
 }
 
 export async function getAllStudentsByCourse(courseId, searchQuery = '') {
-  if (!_isFacultyOrAdmin()) return [];
+  if (!_isAdmin()) return [];
   const params = new URLSearchParams();
   if (courseId)    params.set('courseId', courseId);
   if (searchQuery) params.set('search', searchQuery);
@@ -220,7 +219,7 @@ export async function getAllStudentsByCourse(courseId, searchQuery = '') {
 }
 
 export async function getStudentDetail(studentId) {
-  if (!_isFacultyOrAdmin()) return { student: {}, subjects: [], plans: [] };
+  if (!_isAdmin()) return { student: {}, subjects: [], plans: [] };
   return api.get(`/students/${studentId}`);
 }
 
@@ -313,13 +312,19 @@ export async function getGlobalRankings(courseId) {
 }
 
 // ============================================================
-// THRESHOLD (local state — not yet persisted to backend)
+// THRESHOLD — persisted to localStorage (admin-only setting, not synced
+// across devices; sufficient for current scope).
 // ============================================================
-let _threshold = 100;
-export function getThreshold()  { return _threshold; }
+const THRESHOLD_KEY = 'ept_threshold';
+export function getThreshold() {
+  const raw = localStorage.getItem(THRESHOLD_KEY);
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 100;
+}
 export function setThreshold(v) {
   if (!_isAdmin()) return _denied();
-  _threshold = Math.max(0, Math.min(v, 240));
+  const clamped = Math.max(0, Math.min(Number(v) || 0, 1000));
+  localStorage.setItem(THRESHOLD_KEY, String(clamped));
   return { success: true };
 }
 
@@ -353,48 +358,6 @@ export async function requestEnrollment(studentId, courseId) {
   const result = await api.post('/enrollments/request', { courseId });
   _invalidate('/enrollments');
   return result;
-}
-
-export async function approveEnrollment(enrollmentId /* , resolvedBy */) {
-  if (!_isFacultyOrAdmin()) return _denied();
-  const result = await api.put(`/enrollments/${enrollmentId}/approve`, {});
-  _invalidate('/enrollments');
-  return result;
-}
-
-export async function rejectEnrollment(enrollmentId /* , resolvedBy */) {
-  if (!_isFacultyOrAdmin()) return _denied();
-  const result = await api.put(`/enrollments/${enrollmentId}/reject`, {});
-  _invalidate('/enrollments');
-  return result;
-}
-
-export async function getPendingEnrollments(courseId) {
-  if (!_isFacultyOrAdmin()) return [];
-  const qs = courseId ? `?courseId=${courseId}` : '';
-  return _cachedGet(`/enrollments/pending${qs}`);
-}
-
-// ============================================================
-// FACULTY MANAGEMENT (admin only)
-// ============================================================
-export async function createFaculty(data) {
-  if (!_isAdmin()) return _denied();
-  const result = await api.post('/faculty', data);
-  _invalidate('/faculty');
-  return result;
-}
-
-export async function deleteFaculty(facultyId) {
-  if (!_isAdmin()) return _denied();
-  const result = await api.delete(`/faculty/${facultyId}`);
-  _invalidate('/faculty');
-  return result;
-}
-
-export async function getAllFaculty() {
-  if (!_isFacultyOrAdmin()) return [];
-  return _cachedGet('/faculty');
 }
 
 // ============================================================

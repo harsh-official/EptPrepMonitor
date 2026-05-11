@@ -1,7 +1,7 @@
-// Global Dashboard - Cross-course leaderboard (Faculty & Admin only)
+// Global Dashboard - Cross-course leaderboard (Admin only)
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getGlobalRankings, getCourses } from '../utils/db.js';
-import { isFaculty, isAdmin, getRoleHome } from '../utils/auth.js';
+import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
@@ -12,7 +12,7 @@ let currentPage = 1;
 let pageSize = 10;
 
 export async function renderGlobalDashboard() {
-  if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
+  if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
   // Parallel fetches
   [allRankings, courses] = await Promise.all([getGlobalRankings(), getCourses()]);

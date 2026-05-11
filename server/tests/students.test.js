@@ -2,21 +2,20 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { connectTestDB, clearTestDB, closeTestDB } from './setup.js';
+import { makeAuthedUser } from './helpers.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
 beforeEach(clearTestDB);
 
 async function createUser(role, email) {
-  const User = (await import('../models/User.js')).default;
-  const user = await User.create({ name: role, email, password: 'password123', role });
-  const res  = await request(app).post('/api/auth/login').send({ email, password: 'password123' });
-  return { token: res.body.token, id: user._id.toString() };
+  const { token, id } = await makeAuthedUser({ role, email, name: role });
+  return { token, id };
 }
 
 describe('GET /api/students', () => {
-  it('faculty can list students', async () => {
-    const { token } = await createUser('faculty', 'f@example.com');
+  it('admin can list students (alt creds)', async () => {
+    const { token } = await createUser('admin', 'f@example.com');
     await createUser('student', 's1@example.com');
     await createUser('student', 's2@example.com');
 
@@ -41,7 +40,7 @@ describe('GET /api/students', () => {
   });
 
   it('search filters by name', async () => {
-    const { token } = await createUser('faculty', 'f@example.com');
+    const { token } = await createUser('admin', 'f@example.com');
     await createUser('student', 'harsh@example.com');
     await createUser('student', 'priya@example.com');
 
@@ -57,8 +56,8 @@ describe('GET /api/students', () => {
 });
 
 describe('GET /api/students/:id', () => {
-  it('faculty can get a specific student with subjects and plans', async () => {
-    const { token }      = await createUser('faculty', 'f@example.com');
+  it('admin can get a specific student with subjects and plans', async () => {
+    const { token }      = await createUser('admin', 'f@example.com');
     const { id: stuId }  = await createUser('student', 's@example.com');
 
     const res = await request(app).get(`/api/students/${stuId}`)
@@ -73,7 +72,7 @@ describe('GET /api/students/:id', () => {
   });
 
   it('returns 404 for unknown student id', async () => {
-    const { token } = await createUser('faculty', 'f@example.com');
+    const { token } = await createUser('admin', 'f@example.com');
     const res = await request(app).get('/api/students/000000000000000000000000')
       .set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(404);
@@ -82,7 +81,7 @@ describe('GET /api/students/:id', () => {
 
 describe('GET /api/students/rankings', () => {
   it('returns students sorted by total points (descending)', async () => {
-    const { token } = await createUser('faculty', 'f@example.com');
+    const { token } = await createUser('admin', 'f@example.com');
     const { token: st1, id: id1 } = await createUser('student', 's1@example.com');
     const { token: st2, id: id2 } = await createUser('student', 's2@example.com');
 

@@ -2,20 +2,15 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { connectTestDB, clearTestDB, closeTestDB } from './setup.js';
+import { makeAuthedUser } from './helpers.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
 beforeEach(clearTestDB);
 
-async function register(email = 'user@example.com') {
-  const res = await request(app).post('/api/auth/register')
-    .send({ name: 'User', email, password: 'password123' });
-  return { token: res.body.token, id: res.body.user.id };
-}
-
 describe('PUT /api/users/profile', () => {
   it('user can update their own name', async () => {
-    const { token } = await register();
+    const { token } = await makeAuthedUser();
     const res = await request(app).put('/api/users/profile')
       .set('Authorization', `Bearer ${token}`)
       .send({ name: 'New Name' });
@@ -24,13 +19,12 @@ describe('PUT /api/users/profile', () => {
   });
 
   it('cannot escalate role via profile update', async () => {
-    const { token } = await register();
+    const { token } = await makeAuthedUser();
     await request(app).put('/api/users/profile')
       .set('Authorization', `Bearer ${token}`)
       .send({ role: 'admin' });
 
-    // Verify role was NOT changed
-    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    const me = await request(app).get('/api/me').set('Authorization', `Bearer ${token}`);
     expect(me.body.user.role).toBe('student');
   });
 
@@ -42,7 +36,7 @@ describe('PUT /api/users/profile', () => {
 
 describe('PUT /api/users/settings', () => {
   it('user can update settings', async () => {
-    const { token } = await register();
+    const { token } = await makeAuthedUser();
     const res = await request(app).put('/api/users/settings')
       .set('Authorization', `Bearer ${token}`)
       .send({ theme: 'light', dailyStudyHours: 8 });
@@ -57,7 +51,7 @@ describe('PUT /api/users/settings', () => {
 
 describe('PUT /api/users/streak', () => {
   it('user can update their streak', async () => {
-    const { token } = await register();
+    const { token } = await makeAuthedUser();
     const res = await request(app).put('/api/users/streak')
       .set('Authorization', `Bearer ${token}`)
       .send({ current: 5, longest: 10, lastActive: new Date().toISOString() });

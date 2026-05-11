@@ -2,23 +2,15 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { connectTestDB, clearTestDB, closeTestDB } from './setup.js';
+import { makeAuthedUser } from './helpers.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
 beforeEach(clearTestDB);
 
-// ─── helpers ────────────────────────────────────────────────
 async function getToken(role = 'student', email = 'user@example.com') {
-  if (role === 'student') {
-    const res = await request(app).post('/api/auth/register')
-      .send({ name: 'Student', email, password: 'password123' });
-    return res.body.token;
-  }
-  // admin / faculty — create directly (plaintext; pre('save') hashes it)
-  const User = (await import('../models/User.js')).default;
-  await User.create({ name: role, email, password: 'password123', role });
-  const res = await request(app).post('/api/auth/login').send({ email, password: 'password123' });
-  return res.body.token;
+  const { token } = await makeAuthedUser({ role, email, name: role });
+  return token;
 }
 
 const demoSubject = {

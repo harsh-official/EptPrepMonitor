@@ -1,12 +1,12 @@
 // Faculty Student Detail View
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getStudentDetail, calculateOverallProgress, countCompletedSubjects, generateWeeklyData, getSubjectTotalPoints, getSubjectMaxPoints } from '../utils/db.js';
-import { isFaculty, isAdmin, getRoleHome } from '../utils/auth.js';
+import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { getInitials, showToast, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
 export async function renderFacultyStudentView(params) {
-  if (!isFaculty() && !isAdmin()) { router.navigate(getRoleHome()); return; }
+  if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
   const studentId = params?.studentId || 's1';
   const { student, subjects, plans } = await getStudentDetail(studentId);
@@ -29,7 +29,7 @@ export async function renderFacultyStudentView(params) {
     ${renderSidebar('faculty-dashboard')}
     <main class="main-content">
       <div style="margin-bottom:var(--space-lg)">
-        <a href="#/faculty" style="font:var(--font-label-lg);color:var(--on-surface-variant);display:inline-flex;align-items:center;gap:6px">&larr; Back to Dashboard</a>
+        <a href="#/admin" style="font:var(--font-label-lg);color:var(--on-surface-variant);display:inline-flex;align-items:center;gap:6px">&larr; Back to Dashboard</a>
       </div>
       <div class="student-info-header">
         <div class="student-info-avatar">${escapeHtml(getInitials(name))}</div>

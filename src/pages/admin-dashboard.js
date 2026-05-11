@@ -6,8 +6,6 @@ import {
   getSubjectActivities, getSubjectMaxPoints,
   getDefaultActivities,
   getThreshold, setThreshold,
-  getPendingEnrollments, approveEnrollment, rejectEnrollment,
-  getAllFaculty, createFaculty, deleteFaculty,
   getGlobalRankings,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
@@ -17,8 +15,6 @@ import { showToast, showModal, getInitials, escapeHtml } from '../utils/ui.js';
 let courses = [];
 let allSubjects = [];
 let allStudents = [];
-let allFacultyList = [];
-let pendingEnrollmentsList = [];
 
 // Accordion state preserved across re-renders
 const expandedCourseIds = new Set();
@@ -28,14 +24,13 @@ export async function renderAdminDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
   // Parallel fetches — independent calls
-  [courses, allFacultyList, pendingEnrollmentsList, allStudents] = await Promise.all([
-    getCourses(), getAllFaculty(), getPendingEnrollments(), getGlobalRankings()
+  [courses, allStudents] = await Promise.all([
+    getCourses(), getGlobalRankings()
   ]);
   // Load course-subject templates for every course in parallel.
   const templateLists = await Promise.all(courses.map(c => getCourseSubjectTemplates(c.id)));
   allSubjects = templateLists.flat();
 
-  const totalFaculty = allFacultyList.length;
   const totalStudents = allStudents.length;
   const totalSubjects = allSubjects.length;
   const totalCourses = courses.length;
@@ -64,11 +59,6 @@ export async function renderAdminDashboard() {
             <div class="stat-card-value">${totalStudents}</div>
             <div class="stat-card-label">Students</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-card-icon">\uD83C\uDF93</div>
-            <div class="stat-card-value">${totalFaculty}</div>
-            <div class="stat-card-label">Faculty</div>
-          </div>
         </div>
 
         <!-- Threshold Section -->
@@ -79,7 +69,7 @@ export async function renderAdminDashboard() {
           <div class="card" style="padding: var(--space-lg);">
             <div style="display:flex;align-items:center;gap:var(--space-lg);flex-wrap:wrap;">
               <div style="flex:1;min-width:200px;">
-                <p style="font:var(--font-body-md);color:var(--on-surface-variant);margin-bottom:var(--space-md);">Students below this total point threshold will see a warning on their dashboard. Faculty and admin will see below/above threshold counts.</p>
+                <p style="font:var(--font-body-md);color:var(--on-surface-variant);margin-bottom:var(--space-md);">Students below this total point threshold will see a warning on their dashboard. Admin will see below/above threshold counts.</p>
                 <div style="display:flex;align-items:center;gap:var(--space-md);">
                   <label style="font:var(--font-label-lg);color:var(--on-surface);">Threshold:</label>
                   <input type="number" id="threshold-input" class="input-field" style="width:100px;" min="0" max="1000" value="${Number(getThreshold()) || 0}">
@@ -98,93 +88,6 @@ export async function renderAdminDashboard() {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- Pending Enrollments Section -->
-        <div class="admin-section">
-          <div class="admin-section-header">
-            <h3 class="admin-section-title">Pending Enrollment Requests</h3>
-            <span class="badge ${pendingEnrollmentsList.length > 0 ? 'badge-warning' : 'badge-success'}">${pendingEnrollmentsList.length} pending</span>
-          </div>
-          <div class="card" style="overflow-x: auto;">
-            ${pendingEnrollmentsList.length === 0 ? `
-              <div style="padding:var(--space-xl);text-align:center;color:var(--on-surface-variant);font:var(--font-body-md);">No pending enrollment requests.</div>
-            ` : `
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Course</th>
-                  <th>Requested</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${pendingEnrollmentsList.map(e => `
-                  <tr>
-                    <td>
-                      <div style="display:flex;align-items:center;gap:10px;">
-                        <div class="sidebar-avatar" style="width:32px;height:32px;font-size:0.65rem;">${escapeHtml(getInitials(e.studentName || ''))}</div>
-                        <div>
-                          <div style="font-weight:500;">${escapeHtml(e.studentName)}</div>
-                          <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(e.studentEmail)}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>${escapeHtml(e.courseName)}</td>
-                    <td>${new Date(e.requestedAt).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' })}</td>
-                    <td>
-                      <button class="btn btn-primary btn-sm approve-enrollment-btn" data-id="${escapeHtml(e.id)}">Approve</button>
-                      <button class="btn btn-ghost btn-sm reject-enrollment-btn" data-id="${escapeHtml(e.id)}" style="color:var(--danger);">Reject</button>
-                    </td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-            `}
-          </div>
-        </div>
-
-        <!-- Faculty Management Section -->
-        <div class="admin-section">
-          <div class="admin-section-header">
-            <h3 class="admin-section-title">Faculty</h3>
-            <button class="btn btn-primary btn-sm" id="add-faculty-btn">+ Add Faculty</button>
-          </div>
-          <div class="card" style="overflow-x: auto;">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Courses</th>
-                  <th>Last Login</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${allFacultyList.map(f => `
-                  <tr>
-                    <td>
-                      <div style="display:flex;align-items:center;gap:10px;">
-                        <div class="sidebar-avatar" style="width:32px;height:32px;font-size:0.65rem;">${escapeHtml(getInitials(f.name || ''))}</div>
-                        <span style="font-weight:500;">${escapeHtml(f.name)}</span>
-                      </div>
-                    </td>
-                    <td>${escapeHtml(f.email)}</td>
-                    <td>${(f.courseIds || []).map(cid => {
-                      const c = courses.find(co => co.id === cid);
-                      return `<span class="badge">${escapeHtml(c?.name || cid)}</span>`;
-                    }).join(' ')}</td>
-                    <td>${f.lastLogin ? new Date(f.lastLogin).toLocaleDateString('en-IN', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '-'}</td>
-                    <td>
-                      <button class="btn btn-ghost btn-sm delete-faculty-btn" data-id="${escapeHtml(f.id)}" style="color:var(--danger);">Remove</button>
-                    </td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
           </div>
         </div>
 
@@ -319,17 +222,9 @@ function renderActivityEditor(s, activities) {
 }
 
 function renderUsersRows() {
-  const facultyUsers = allFacultyList.map(f => ({
-    ...f,
-    course: (f.courseIds || []).map(cid => courses.find(c => c.id === cid)?.name || cid).join(', ') || '-',
-    totalPoints: null,
-  }));
-  const users = [
-    ...allStudents.map(s => ({ ...s, role: 'student', course: '-' })),
-    ...facultyUsers,
-  ];
+  const users = allStudents.map(s => ({ ...s, role: 'student', course: s.course || '-' }));
   return users.map(u => {
-    const roleBadgeClass = u.role === 'admin' ? 'badge-primary' : u.role === 'faculty' ? 'badge-success' : '';
+    const roleBadgeClass = u.role === 'admin' ? 'badge-primary' : '';
     const loginTime = u.lastLogin ? new Date(u.lastLogin).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
     return `
       <tr>
@@ -370,34 +265,6 @@ function initAdminEvents() {
 
   // Add course
   document.getElementById('add-course-btn')?.addEventListener('click', showAddCourseModal);
-
-  // Add faculty
-  document.getElementById('add-faculty-btn')?.addEventListener('click', showAddFacultyModal);
-
-  // Delete faculty
-  document.querySelectorAll('.delete-faculty-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      await deleteFaculty(btn.dataset.id);
-      showToast('Faculty removed', 'success');
-      renderAdminDashboard();
-    });
-  });
-
-  // Enrollment approval/rejection
-  document.querySelectorAll('.approve-enrollment-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      await approveEnrollment(btn.dataset.id, 'a1');
-      showToast('Enrollment approved!', 'success');
-      renderAdminDashboard();
-    });
-  });
-  document.querySelectorAll('.reject-enrollment-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      await rejectEnrollment(btn.dataset.id, 'a1');
-      showToast('Enrollment rejected', 'info');
-      renderAdminDashboard();
-    });
-  });
 
   // Course header toggle (expand/collapse)
   document.querySelectorAll('.admin-course-header').forEach(header => {
@@ -715,38 +582,3 @@ function showAddActivityModal(subjectId) {
   ]);
 }
 
-function showAddFacultyModal() {
-  const content = `
-    <div class="input-group" style="margin-bottom: 16px;">
-      <label>Full Name</label>
-      <input type="text" id="new-faculty-name" class="input-field" placeholder="e.g., Dr. Smith" maxlength="80">
-    </div>
-    <div class="input-group" style="margin-bottom: 16px;">
-      <label>Email</label>
-      <input type="email" id="new-faculty-email" class="input-field" placeholder="e.g., smith@ept.com" maxlength="120">
-    </div>
-    <div class="input-group" style="margin-bottom: 16px;">
-      <label>Assign Courses</label>
-      <div class="course-checkbox-list">
-        ${courses.map(c => `
-          <label class="course-check-item">
-            <input type="checkbox" value="${escapeHtml(c.id)}" class="new-faculty-course">
-            <span>${escapeHtml(c.name)}</span>
-          </label>
-        `).join('')}
-      </div>
-    </div>
-  `;
-  showModal('Create Faculty Account', content, [
-    { id: 'save', label: 'Create Faculty', class: 'btn-primary', handler: async () => {
-      const name = document.getElementById('new-faculty-name')?.value?.trim();
-      const email = document.getElementById('new-faculty-email')?.value?.trim();
-      const courseIds = [...document.querySelectorAll('.new-faculty-course:checked')].map(cb => cb.value);
-      if (!name) { showToast('Please enter a name', 'error'); return; }
-      if (!email) { showToast('Please enter an email', 'error'); return; }
-      await createFaculty({ name, email, courseIds });
-      showToast(`Faculty account created for ${name}!`, 'success');
-      renderAdminDashboard();
-    }}
-  ]);
-}

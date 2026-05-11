@@ -69,8 +69,8 @@ router.post('/', async (req, res) => {
     const { id, name, color, isCustom, courseId, activities } = req.body;
     const targetUserId = req.body.userId || req.user._id;
 
-    const isFacultyOrAdmin = ['faculty', 'admin'].includes(req.user.role);
-    if (!isFacultyOrAdmin && String(targetUserId) !== String(req.user._id)) {
+    const isAdmin = req.user.role === 'admin';
+    if (!isAdmin && String(targetUserId) !== String(req.user._id)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
@@ -94,8 +94,8 @@ router.delete('/:id', async (req, res) => {
     const subject = await Subject.findById(req.params.id);
     if (!subject) return res.status(404).json({ error: 'Not found' });
 
-    const isFacultyOrAdmin = ['faculty', 'admin'].includes(req.user.role);
-    if (!isFacultyOrAdmin && String(subject.userId) !== String(req.user._id)) {
+    const isAdmin = req.user.role === 'admin';
+    if (!isAdmin && String(subject.userId) !== String(req.user._id)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     await subject.deleteOne();

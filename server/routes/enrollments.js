@@ -37,30 +37,7 @@ router.get('/', async (req, res) => {
   })));
 });
 
-// GET /api/enrollments/pending?courseId=  (faculty/admin)
-router.get('/pending', requireRole('faculty', 'admin'), async (req, res) => {
-  const filter = { status: 'pending' };
-  if (req.query.courseId) filter.courseId = req.query.courseId;
-  const enrollments = await Enrollment.find(filter)
-    .populate('studentId', 'name email')
-    .populate('courseId',  'name')
-    .sort({ requestedAt: 1 });
-  res.json(enrollments.map(e => {
-    const obj = e.toObject();
-    return {
-      id:           String(obj._id),
-      studentId:    String(obj.studentId._id),
-      studentName:  obj.studentId.name,
-      studentEmail: obj.studentId.email,
-      courseId:     String(obj.courseId._id),
-      courseName:   obj.courseId.name,
-      status:       obj.status,
-      requestedAt:  obj.requestedAt,
-    };
-  }));
-});
-
-// POST /api/enrollments/request
+// POST /api/enrollments/request — auto-approves every course for the student.
 router.post('/request', async (req, res) => {
   try {
     const { courseId } = req.body;
@@ -69,45 +46,31 @@ router.post('/request', async (req, res) => {
     const course = await Course.findById(courseId);
     if (!course) return res.status(404).json({ error: 'Course not found' });
 
-    const existing = await Enrollment.findOne({ studentId, courseId, status: { $ne: 'rejected' } });
-    if (existing) return res.status(409).json({ error: 'Enrollment already exists' });
+    const existing = await Enrollment.findOne({ studentId, courseId });
+    if (existing) {
+      // Already enrolled — make sure it's approved (idempotent) and return it.
+      if (existing.status !== 'approved') {
+        existing.status     = 'approved';
+        existing.resolvedAt = new Date();
+        existing.resolvedBy = req.user._id;
+        await existing.save();
+      }
+      return res.json({ success: true, enrollment: safe(existing), autoApproved: true });
+    }
 
-    const hasApproved = await Enrollment.findOne({ studentId, status: 'approved' });
     const enrollment = await Enrollment.create({
       studentId,
       courseId,
-      status:      hasApproved ? 'pending' : 'approved',
+      status:      'approved',
       requestedAt: new Date(),
-      resolvedAt:  hasApproved ? null : new Date(),
-      resolvedBy:  hasApproved ? null : req.user._id,
+      resolvedAt:  new Date(),
+      resolvedBy:  req.user._id,
     });
-    res.json({ success: true, enrollment: safe(enrollment), autoApproved: !hasApproved });
+    res.json({ success: true, enrollment: safe(enrollment), autoApproved: true });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });
   }
-});
-
-// PUT /api/enrollments/:id/approve  (faculty/admin)
-router.put('/:id/approve', requireRole('faculty', 'admin'), async (req, res) => {
-  const e = await Enrollment.findById(req.params.id);
-  if (!e) return res.status(404).json({ error: 'Not found' });
-  e.status     = 'approved';
-  e.resolvedAt = new Date();
-  e.resolvedBy = req.user._id;
-  await e.save();
-  res.json({ success: true });
-});
-
-// PUT /api/enrollments/:id/reject  (faculty/admin)
-router.put('/:id/reject', requireRole('faculty', 'admin'), async (req, res) => {
-  const e = await Enrollment.findById(req.params.id);
-  if (!e) return res.status(404).json({ error: 'Not found' });
-  e.status     = 'rejected';
-  e.resolvedAt = new Date();
-  e.resolvedBy = req.user._id;
-  await e.save();
-  res.json({ success: true });
 });
 
 export default router;

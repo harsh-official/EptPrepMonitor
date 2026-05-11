@@ -2,15 +2,15 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { connectTestDB, clearTestDB, closeTestDB } from './setup.js';
+import { makeAuthedUser } from './helpers.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
 beforeEach(clearTestDB);
 
 async function getToken(email = 'user@example.com') {
-  const res = await request(app).post('/api/auth/register')
-    .send({ name: 'Student', email, password: 'password123' });
-  return res.body.token;
+  const { token } = await makeAuthedUser({ role: 'student', email, name: 'Student' });
+  return token;
 }
 
 const plan = {

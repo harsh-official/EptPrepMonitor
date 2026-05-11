@@ -1,9 +1,9 @@
 // Settings page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
-import { getCurrentUserData, setCurrentUserData, isFaculty, isAdmin } from '../utils/auth.js';
+import { getCurrentUserData, setCurrentUserData, isAdmin } from '../utils/auth.js';
 import {
-  updateUserProfile, updateUserSettings, getCourses, getStudentEnrollments,
-  requestEnrollment, getThreshold, setThreshold, getAllStudents, getAllFaculty
+  updateUserProfile, updateUserSettings, getCourses,
+  getThreshold, setThreshold, getAllStudents
 } from '../utils/db.js';
 import { showToast, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
 
@@ -12,20 +12,15 @@ export async function renderSettings() {
   const user = getCurrentUserData();
   const settings = user?.settings || {};
   const currentTheme = loadTheme();
-  const fac = isFaculty();
   const adm = isAdmin();
-  const std = !fac && !adm;
+  const std = !adm;
 
-  // Shared: theme section works for everyone.
-  // Role-specific data is loaded inside each branch.
-  const allCourses = (fac || std || adm) ? await getCourses() : [];
+  const allCourses = await getCourses();
 
   let body = '';
   if (std) {
     body = await renderStudentSettings(user, settings, currentTheme, allCourses);
-  } else if (fac) {
-    body = renderFacultySettings(user, settings, currentTheme, allCourses);
-  } else if (adm) {
+  } else {
     body = await renderAdminSettings(user, settings, currentTheme, allCourses);
   }
 
@@ -46,8 +41,7 @@ export async function renderSettings() {
 
   initSidebarEvents();
   if (std) initStudentEvents();
-  else if (fac) initFacultyEvents();
-  else if (adm) initAdminEvents();
+  else initAdminEvents();
   initSharedEvents();
 }
 
@@ -114,49 +108,8 @@ function renderAppearanceSection(currentTheme) {
 // STUDENT SETTINGS
 // ============================================================
 async function renderStudentSettings(user, settings, currentTheme, allCourses) {
-  const myEnrollments = await getStudentEnrollments(user?.id || 'demo-user');
-  const enrolledCourseIds = myEnrollments.filter(e => e.status !== 'rejected').map(e => e.courseId);
-  const unenrolled = allCourses.filter(c => !enrolledCourseIds.includes(c.id));
-
   return `
     ${renderProfileSection(user, { showIdentifiers: true })}
-
-    <!-- Course Enrollments -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Course Enrollments</h3>
-      <div class="enrollment-list">
-        ${myEnrollments.length > 0 ? myEnrollments.map(e => {
-          const course = allCourses.find(c => c.id === e.courseId);
-          const statusClass = e.status === 'approved' ? 'badge-success' : e.status === 'pending' ? 'badge-warning' : 'badge-danger';
-          const statusLabel = e.status === 'approved' ? 'Approved' : e.status === 'pending' ? 'Pending Approval' : 'Rejected';
-          return `
-            <div class="enrollment-item">
-              <div class="enrollment-info">
-                <div style="font:var(--font-label-lg);color:var(--on-surface);">${escapeHtml(course?.name || e.courseId)}</div>
-                <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(course?.description || '')}</div>
-              </div>
-              <span class="badge ${statusClass}">${statusLabel}</span>
-            </div>
-          `;
-        }).join('') : '<div style="font:var(--font-body-md);color:var(--on-surface-variant);padding:var(--space-md) 0;">No course enrollments yet.</div>'}
-      </div>
-      ${unenrolled.length > 0 ? `
-        <div style="margin-top:var(--space-lg);border-top:1px solid var(--outline-variant);padding-top:var(--space-lg);">
-          <div style="font:var(--font-label-lg);color:var(--on-surface);margin-bottom:var(--space-md);">Request Additional Courses</div>
-          <div class="course-request-list">
-            ${unenrolled.map(c => `
-              <div class="enrollment-item">
-                <div class="enrollment-info">
-                  <div style="font:var(--font-label-lg);color:var(--on-surface);">${escapeHtml(c.name)}</div>
-                  <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description)}</div>
-                </div>
-                <button class="btn btn-secondary btn-sm request-course-btn" data-course-id="${escapeHtml(c.id)}">Request</button>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
-    </div>
 
     <!-- Study Preferences -->
     <div class="settings-section">
@@ -243,106 +196,17 @@ async function renderStudentSettings(user, settings, currentTheme, allCourses) {
       </div>
     </div>
 
-    <!-- Account -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Account</h3>
-      <div style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
-        <button class="btn btn-secondary" id="change-password-btn">🔒 Change Password</button>
-        <button class="btn btn-secondary" id="export-data-btn">📥 Export Data</button>
-        <button class="btn btn-danger" id="delete-account-btn">🗑️ Delete Account</button>
-      </div>
-    </div>
   `;
 }
 
 // ============================================================
 // FACULTY SETTINGS
 // ============================================================
-function renderFacultySettings(user, settings, currentTheme, allCourses) {
-  const assignedIds = user?.courseIds || (user?.courseId ? [user.courseId] : []);
-  const assigned = allCourses.filter(c => assignedIds.includes(c.id));
-
-  return `
-    ${renderProfileSection(user, { showIdentifiers: false })}
-
-    <!-- Assigned Courses -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Assigned Courses</h3>
-      <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-bottom:var(--space-md);">
-        Courses you currently supervise. Contact an administrator to change assignments.
-      </div>
-      <div class="enrollment-list">
-        ${assigned.length > 0 ? assigned.map(c => `
-          <div class="enrollment-item">
-            <div class="enrollment-info">
-              <div style="font:var(--font-label-lg);color:var(--on-surface);">${escapeHtml(c.name)}</div>
-              <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description || '')}</div>
-            </div>
-            <span class="badge badge-success">Assigned</span>
-          </div>
-        `).join('') : '<div style="font:var(--font-body-md);color:var(--on-surface-variant);padding:var(--space-md) 0;">No courses assigned yet.</div>'}
-      </div>
-    </div>
-
-    ${renderAppearanceSection(currentTheme)}
-
-    <!-- Notifications -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Notifications</h3>
-      <div class="settings-row">
-        <div class="settings-label">
-          <div class="settings-label-text">New Enrollment Requests</div>
-          <div class="settings-label-desc">Alert when a student requests to join your course</div>
-        </div>
-        <div class="settings-control">
-          <label class="toggle">
-            <input type="checkbox" id="enrollment-alert-toggle" ${settings.enrollmentAlert !== false ? 'checked' : ''}>
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-      <div class="settings-row">
-        <div class="settings-label">
-          <div class="settings-label-text">Low-Performer Alert</div>
-          <div class="settings-label-desc">Flag students who fall below the threshold</div>
-        </div>
-        <div class="settings-control">
-          <label class="toggle">
-            <input type="checkbox" id="low-performer-toggle" ${settings.lowPerformerAlert !== false ? 'checked' : ''}>
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-      <div class="settings-row">
-        <div class="settings-label">
-          <div class="settings-label-text">Weekly Cohort Summary</div>
-          <div class="settings-label-desc">Weekly digest of student progress in your courses</div>
-        </div>
-        <div class="settings-control">
-          <label class="toggle">
-            <input type="checkbox" id="weekly-summary-toggle" ${settings.weeklySummary !== false ? 'checked' : ''}>
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- Account -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Account</h3>
-      <div style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
-        <button class="btn btn-secondary" id="change-password-btn">🔒 Change Password</button>
-      </div>
-    </div>
-  `;
-}
-
 // ============================================================
 // ADMIN SETTINGS
 // ============================================================
 async function renderAdminSettings(user, settings, currentTheme, allCourses) {
   const threshold = getThreshold();
-  const facultyCount = (await getAllFaculty()).length;
 
   return `
     ${renderProfileSection(user, { showIdentifiers: false })}
@@ -354,10 +218,6 @@ async function renderAdminSettings(user, settings, currentTheme, allCourses) {
         <div class="stat-card" style="padding:var(--space-md);">
           <div class="stat-card-value">${allCourses.length}</div>
           <div class="stat-card-label">Courses</div>
-        </div>
-        <div class="stat-card" style="padding:var(--space-md);">
-          <div class="stat-card-value">${facultyCount}</div>
-          <div class="stat-card-label">Faculty</div>
         </div>
         <div class="stat-card" style="padding:var(--space-md);">
           <div class="stat-card-value" id="admin-student-count">—</div>
@@ -400,18 +260,6 @@ async function renderAdminSettings(user, settings, currentTheme, allCourses) {
       </div>
       <div class="settings-row">
         <div class="settings-label">
-          <div class="settings-label-text">Pending Enrollment Alerts</div>
-          <div class="settings-label-desc">Notify when faculty haven't resolved requests</div>
-        </div>
-        <div class="settings-control">
-          <label class="toggle">
-            <input type="checkbox" id="enrollment-alert-toggle" ${settings.enrollmentAlert !== false ? 'checked' : ''}>
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-      <div class="settings-row">
-        <div class="settings-label">
           <div class="settings-label-text">Error & Audit Reports</div>
           <div class="settings-label-desc">Receive system errors and security events</div>
         </div>
@@ -424,13 +272,6 @@ async function renderAdminSettings(user, settings, currentTheme, allCourses) {
       </div>
     </div>
 
-    <!-- Account -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Account</h3>
-      <div style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
-        <button class="btn btn-secondary" id="change-password-btn">🔒 Change Password</button>
-      </div>
-    </div>
   `;
 }
 
@@ -445,17 +286,11 @@ function initSharedEvents() {
     showToast(`Switched to ${theme} mode`, 'info');
   });
 
-  // Change password — same on all roles
-  document.getElementById('change-password-btn')?.addEventListener('click', () => {
-    showToast('Password reset email sent!', 'info');
-  });
-
   // Save button — each role has its own save handler
   document.getElementById('save-settings-btn')?.addEventListener('click', async () => {
     const user = getCurrentUserData();
     if (!user) return;
     if (isAdmin()) await saveAdminSettings(user);
-    else if (isFaculty()) await saveFacultySettings(user);
     else await saveStudentSettings(user);
     showToast('Settings saved successfully!', 'success');
   });
@@ -469,34 +304,6 @@ function initStudentEvents() {
     hoursValue.textContent = slider.value + ' hrs';
   });
 
-  // Export data
-  document.getElementById('export-data-btn')?.addEventListener('click', () => {
-    showToast('Data export started...', 'info');
-  });
-
-  // Delete account
-  document.getElementById('delete-account-btn')?.addEventListener('click', () => {
-    showToast('Please contact support to delete your account', 'warning');
-  });
-
-  // Course enrollment requests
-  document.querySelectorAll('.request-course-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const courseId = btn.dataset.courseId;
-      const user = getCurrentUserData();
-      const result = await requestEnrollment(user?.id || 'demo-user', courseId);
-      if (result.success) {
-        showToast(result.autoApproved ? 'Course approved!' : 'Course enrollment requested! Awaiting approval.', 'success');
-        renderSettings();
-      } else {
-        showToast(result.error, 'error');
-      }
-    });
-  });
-}
-
-function initFacultyEvents() {
-  // Faculty has no sliders or interactive widgets beyond the shared theme/save.
 }
 
 function initAdminEvents() {
@@ -532,22 +339,6 @@ async function saveStudentSettings(user) {
     revisionReminder: document.getElementById('revision-reminder-toggle')?.checked ?? true,
     streakAlert: document.getElementById('streak-alert-toggle')?.checked ?? true,
     weeklyReport: document.getElementById('weekly-report-toggle')?.checked ?? true,
-  };
-  await updateUserProfile(user.id, updatedProfile);
-  await updateUserSettings(user.id, updatedSettings);
-  setCurrentUserData({ ...user, ...updatedProfile, settings: updatedSettings });
-}
-
-async function saveFacultySettings(user) {
-  const updatedProfile = {
-    name: document.getElementById('settings-name')?.value || user.name,
-  };
-  const updatedSettings = {
-    ...(user.settings || {}),
-    theme: document.getElementById('theme-toggle')?.checked ? 'dark' : 'light',
-    enrollmentAlert: document.getElementById('enrollment-alert-toggle')?.checked ?? true,
-    lowPerformerAlert: document.getElementById('low-performer-toggle')?.checked ?? true,
-    weeklySummary: document.getElementById('weekly-summary-toggle')?.checked ?? true,
   };
   await updateUserProfile(user.id, updatedProfile);
   await updateUserSettings(user.id, updatedSettings);

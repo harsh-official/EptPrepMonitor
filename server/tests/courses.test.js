@@ -2,17 +2,15 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { connectTestDB, clearTestDB, closeTestDB } from './setup.js';
+import { makeAuthedUser } from './helpers.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
 beforeEach(clearTestDB);
 
 async function getToken(role = 'student', email = 'user@example.com') {
-  const User = (await import('../models/User.js')).default;
-  // Pass plaintext — the User model's pre('save') hook handles hashing
-  await User.create({ name: role, email, password: 'password123', role });
-  const res = await request(app).post('/api/auth/login').send({ email, password: 'password123' });
-  return res.body.token;
+  const { token } = await makeAuthedUser({ role, email, name: role });
+  return token;
 }
 
 const demoCourse = { name: 'GATE CS', description: 'GATE Computer Science' };
@@ -44,13 +42,6 @@ describe('POST /api/courses', () => {
 
   it('student cannot create a course (403)', async () => {
     const token = await getToken('student', 'student@example.com');
-    const res = await request(app).post('/api/courses')
-      .set('Authorization', `Bearer ${token}`).send(demoCourse);
-    expect(res.status).toBe(403);
-  });
-
-  it('faculty cannot create a course (403)', async () => {
-    const token = await getToken('faculty', 'faculty@example.com');
     const res = await request(app).post('/api/courses')
       .set('Authorization', `Bearer ${token}`).send(demoCourse);
     expect(res.status).toBe(403);

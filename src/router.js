@@ -16,7 +16,7 @@ class Router {
   }
 
   handleRoute() {
-    const hash = window.location.hash.slice(1) || '/login';
+    const hash = window.location.hash.slice(1) || '/home';
     const route = Object.keys(this.routes).find(r => {
       if (r.includes(':')) {
         const regex = new RegExp('^' + r.replace(/:[^/]+/g, '([^/]+)') + '$');
@@ -40,7 +40,7 @@ class Router {
       }
       this.routes[route](params);
     } else {
-      this.navigate('/login');
+      this.navigate('/home');
     }
   }
 

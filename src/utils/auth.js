@@ -1,115 +1,119 @@
-// Auth utility — JWT-based, no Firebase dependency.
+// Auth utility — consumes a token issued by the parent app (exampreptool.com).
+// This module is opened from inside the parent app via a "Mentorship" button,
+// so we never run a login UI here. The parent hands us the token via:
+//   1. URL hash/query (?token=...&role=admin|student&name=...)
+//   2. localStorage key 'ept_session' (set on a previous visit)
+// If neither is present, we render a "Open from main app" message.
 import { api } from './api.js';
-import { router } from '../router.js';
 
+const SESSION_KEY = 'ept_session';
 let currentUserData = null;
 
-export function getCurrentUser() {
-  // Callers that checked `getCurrentUser()` only care about truthiness.
-  return currentUserData ? { uid: currentUserData.id } : null;
+export function getCurrentUser()       { return currentUserData ? { uid: currentUserData.id } : null; }
+export function getCurrentUserData()   { return currentUserData; }
+export function setCurrentUserData(d)  { currentUserData = d; }
+
+function readSessionFromUrl() {
+  const url = new URL(window.location.href);
+  // Try query first, then hash params (#/path?token=...)
+  let token = url.searchParams.get('token');
+  let role  = url.searchParams.get('role');
+  let name  = url.searchParams.get('name');
+  if (!token && url.hash.includes('?')) {
+    const hashQuery = new URLSearchParams(url.hash.split('?')[1]);
+    token = hashQuery.get('token');
+    role  = hashQuery.get('role');
+    name  = hashQuery.get('name');
+  }
+  if (!token) return null;
+  return { token, role: role || 'student', name: name || '' };
 }
 
-export function getCurrentUserData() { return currentUserData; }
-export function setCurrentUserData(data) { currentUserData = data; }
+function persistSession(session) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
 
-// Called once on app boot. Restores session from stored JWT.
-// Optimization: if we have a cached user from localStorage, return instantly
-// and validate the token in the background. Cuts ~200-400ms off every reload.
+function clearSession() {
+  localStorage.removeItem(SESSION_KEY);
+  api.clearToken();
+  currentUserData = null;
+}
+
+// Called once on boot. Resolves with the User row from our backend, or null.
 export async function initAuth() {
+  // 1) URL handoff takes priority — parent app just launched us.
+  const fromUrl = readSessionFromUrl();
+  if (fromUrl) {
+    api.setToken(fromUrl.token);
+    persistSession(fromUrl);
+    // Strip token from the URL so it doesn't sit in history.
+    const clean = window.location.pathname + window.location.hash.split('?')[0];
+    window.history.replaceState({}, '', clean);
+  }
+
   if (!api.hasToken()) return null;
 
-  const cachedRaw = localStorage.getItem('ept_user');
-  let cached = null;
-  if (cachedRaw) {
-    try { cached = JSON.parse(cachedRaw); } catch { /* ignore corrupt cache */ }
-  }
+  // Role hint helps the backend on first-ever request (when we auto-provision).
+  const session = JSON.parse(localStorage.getItem(SESSION_KEY) || '{}');
+  const extraHeaders = {};
+  if (session.role === 'admin') extraHeaders['X-EPT-Role'] = 'admin';
+  if (session.name)             extraHeaders['X-EPT-Name'] = session.name;
 
-  if (cached) {
-    // Fast path: return cached user immediately so the UI renders.
-    // Validate token in the background — if it's invalid, clear and reload login.
-    currentUserData = cached;
-    api.get('/auth/me')
-      .then(({ user }) => {
-        currentUserData = user;
-        localStorage.setItem('ept_user', JSON.stringify(user));
-      })
-      .catch(() => {
-        api.clearToken();
-        localStorage.removeItem('ept_user');
-        currentUserData = null;
-        router.navigate('/login');
-      });
-    return cached;
-  }
-
-  // Slow path: no cache yet — must wait for server validation
   try {
-    const { user } = await api.get('/auth/me');
+    const { user } = await api.get('/me', { headers: extraHeaders });
     currentUserData = user;
-    localStorage.setItem('ept_user', JSON.stringify(user));
     return user;
   } catch {
-    api.clearToken();
+    clearSession();
     return null;
   }
 }
 
-function _persist(user) {
-  currentUserData = user;
-  localStorage.setItem('ept_user', JSON.stringify(user));
-}
-
-// Email / password login
-export async function loginWithEmail(email, password) {
-  try {
-    const { token, user } = await api.post('/auth/login', { email, password });
-    api.setToken(token);
-    _persist(user);
-    return { success: true, user };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
-}
-
-// Student self-registration
-export async function registerWithEmail(email, password, name, courseIds = []) {
-  try {
-    const { token, user } = await api.post('/auth/register', { email, password, name, courseIds });
-    api.setToken(token);
-    _persist(user);
-    return { success: true, user };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
-}
-
 export async function logout() {
-  api.clearToken();
-  localStorage.removeItem('ept_user');
-  currentUserData = null;
-  router.navigate('/login');
+  clearSession();
+  // Send the user back to the parent app.
+  window.location.href = 'https://exampreptool.com/';
 }
 
 export function requireAuth() {
-  if (!currentUserData) { router.navigate('/login'); return false; }
+  if (!currentUserData) {
+    document.getElementById('app').innerHTML = noSessionScreen();
+    return false;
+  }
   return true;
 }
 
-export function isFaculty() { return currentUserData?.role === 'faculty'; }
 export function isAdmin()   { return currentUserData?.role === 'admin';   }
 export function isStudent() { return currentUserData?.role === 'student'; }
 
 export function getRoleHome() {
-  if (isAdmin())   return '/admin';
-  if (isFaculty()) return '/faculty';
+  if (isAdmin()) return '/admin';
   return '/home';
 }
 
 export function requireRole(allowedRoles) {
   if (!requireAuth()) return false;
   if (!allowedRoles.includes(currentUserData?.role)) {
-    router.navigate(getRoleHome());
+    window.location.hash = getRoleHome();
     return false;
   }
   return true;
+}
+
+function noSessionScreen() {
+  return `
+    <div style="display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center;">
+      <div style="max-width:480px;">
+        <h2 style="margin:0 0 12px;">Open this module from ExamPrepTool</h2>
+        <p style="color:var(--on-surface-variant);margin:0 0 20px;">
+          The mentorship module needs to be launched from inside
+          <a href="https://exampreptool.com/" style="color:var(--primary);">exampreptool.com</a>
+          (Mentorship button on your dashboard). It uses your existing login from there.
+        </p>
+        <a href="https://exampreptool.com/" style="display:inline-block;padding:10px 18px;background:var(--primary);color:#fff;border-radius:8px;text-decoration:none;">
+          Go to ExamPrepTool
+        </a>
+      </div>
+    </div>
+  `;
 }

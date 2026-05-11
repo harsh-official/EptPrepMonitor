@@ -16,7 +16,7 @@ export async function renderSyllabus() {
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
   subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
-  const canManageSubjects = user?.role === 'admin' || user?.role === 'faculty';
+  const canManageSubjects = user?.role === 'admin';
   const overallProgress = calculateOverallProgress(subjects);
   const totalPoints = subjects.reduce((s, sub) => s + getSubjectTotalPoints(sub), 0);
   const maxPoints = subjects.reduce((s, sub) => s + getSubjectMaxPoints(sub), 0);

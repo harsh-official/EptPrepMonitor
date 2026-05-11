@@ -1,5 +1,5 @@
 // Sidebar component
-import { getCurrentUserData, logout, isFaculty, isAdmin } from '../utils/auth.js';
+import { getCurrentUserData, logout, isAdmin } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
@@ -17,20 +17,13 @@ export function renderSidebar(activeItem = 'home') {
     { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
   ];
 
-  const facultyNav = [
-    { id: 'faculty-dashboard', icon: '\uD83C\uDFE0', label: 'Dashboard', path: '/faculty' },
-    { id: 'global-dashboard', icon: '\uD83C\uDF10', label: 'Global Rankings', path: '/global' },
-    { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
-  ];
-
   const adminNav = [
     { id: 'admin-dashboard', icon: '\uD83D\uDEE1\uFE0F', label: 'Admin Panel', path: '/admin' },
-    { id: 'faculty-dashboard', icon: '\uD83C\uDFE0', label: 'Faculty View', path: '/faculty' },
     { id: 'global-dashboard', icon: '\uD83C\uDF10', label: 'Global Rankings', path: '/global' },
     { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
   ];
 
-  const navItems = isAdmin() ? adminNav : isFaculty() ? facultyNav : studentNav;
+  const navItems = isAdmin() ? adminNav : studentNav;
 
   return `
     <aside class="sidebar">

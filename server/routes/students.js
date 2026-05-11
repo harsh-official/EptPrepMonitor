@@ -22,7 +22,7 @@ function safeDoc(d) {
 }
 
 // GET /api/students?search=&courseId=  (faculty/admin)
-router.get('/', requireRole('faculty', 'admin'), async (req, res) => {
+router.get('/', requireRole('admin'), async (req, res) => {
   const { search, courseId } = req.query;
   const filter = { role: 'student' };
   if (search) {
@@ -150,7 +150,7 @@ router.get('/subject-rankings/:subjectId', async (req, res) => {
 });
 
 // GET /api/students/:id  (faculty/admin)
-router.get('/:id', requireRole('faculty', 'admin'), async (req, res) => {
+router.get('/:id', requireRole('admin'), async (req, res) => {
   const student = await User.findById(req.params.id).select('-password');
   if (!student) return res.status(404).json({ error: 'Not found' });
   const subjects  = await Subject.find({ userId: req.params.id });
