@@ -69,12 +69,6 @@ export async function initAuth() {
   }
 }
 
-export async function logout() {
-  clearSession();
-  // Send the user back to the parent app.
-  window.location.href = 'https://exampreptool.com/';
-}
-
 export function requireAuth() {
   if (!currentUserData) {
     document.getElementById('app').innerHTML = noSessionScreen();

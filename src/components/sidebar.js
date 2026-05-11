@@ -1,5 +1,5 @@
 // Sidebar component
-import { getCurrentUserData, logout, isAdmin } from '../utils/auth.js';
+import { getCurrentUserData, isAdmin } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
@@ -53,9 +53,9 @@ export function renderSidebar(activeItem = 'home') {
       </nav>
 
       <div class="sidebar-footer">
-        <a href="javascript:void(0)" class="sidebar-nav-item" id="logout-btn">
-          <span class="nav-icon">\uD83D\uDEAA</span>
-          <span class="nav-label">Logout</span>
+        <a href="https://dev.exampreptool.com/subscribeCourses" class="sidebar-nav-item" id="back-btn">
+          <span class="nav-icon">\u2190</span>
+          <span class="nav-label">Back to ExamPrepTool</span>
         </a>
       </div>
     </aside>
@@ -63,11 +63,5 @@ export function renderSidebar(activeItem = 'home') {
 }
 
 export function initSidebarEvents() {
-  const logoutBtn = document.getElementById('logout-btn');
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      logout();
-    });
-  }
+  // Back-to-parent link is a plain anchor; no JS wiring needed.
 }
