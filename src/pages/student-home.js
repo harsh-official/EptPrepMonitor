@@ -1,7 +1,7 @@
 // Student Home page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, getStudyPlans, calculateOverallProgress, countCompletedSubjects, generateWeeklyData, getSubjectTotalPoints, getThreshold, getStudentApprovedCourses } from '../utils/db.js';
+import { getUserSubjects, getStudyPlans, calculateOverallProgress, countCompletedSubjects, generateWeeklyData, getSubjectTotalPoints, getStudentApprovedCourses } from '../utils/db.js';
 import { getGreeting, escapeHtml } from '../utils/ui.js';
 
 let selectedCourseId = '';
@@ -33,8 +33,9 @@ export async function renderHome() {
   }, 0);
 
   const studentTotalPoints = subjects.reduce((sum, s) => sum + getSubjectTotalPoints(s), 0);
-  const threshold = getThreshold();
-  const belowThreshold = studentTotalPoints < threshold;
+  const selectedCourse = approvedCourses.find(c => c.id === selectedCourseId);
+  const threshold = Number(selectedCourse?.threshold) || 0;
+  const belowThreshold = threshold > 0 && studentTotalPoints < threshold;
 
   const maxBarHeight = 140;
   const maxHours = Math.max(...weeklyData.map(d => d.hours), 1);

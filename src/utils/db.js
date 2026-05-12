@@ -311,22 +311,6 @@ export async function getGlobalRankings(courseId) {
   return _cachedGet(`/students/rankings${qs}`);
 }
 
-// ============================================================
-// THRESHOLD — persisted to localStorage (admin-only setting, not synced
-// across devices; sufficient for current scope).
-// ============================================================
-const THRESHOLD_KEY = 'ept_threshold';
-export function getThreshold() {
-  const raw = localStorage.getItem(THRESHOLD_KEY);
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : 100;
-}
-export function setThreshold(v) {
-  if (!_isAdmin()) return _denied();
-  const clamped = Math.max(0, Math.min(Number(v) || 0, 1000));
-  localStorage.setItem(THRESHOLD_KEY, String(clamped));
-  return { success: true };
-}
 
 // ============================================================
 // ENROLLMENTS

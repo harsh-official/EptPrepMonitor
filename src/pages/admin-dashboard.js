@@ -5,7 +5,6 @@ import {
   getCourseSubjectTemplates, saveCourseSubjectTemplate, deleteCourseSubjectTemplate,
   getSubjectActivities, getSubjectMaxPoints,
   getDefaultActivities,
-  getThreshold, setThreshold,
   getGlobalRankings,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
@@ -58,36 +57,6 @@ export async function renderAdminDashboard() {
             <div class="stat-card-icon">\uD83D\uDC65</div>
             <div class="stat-card-value">${totalStudents}</div>
             <div class="stat-card-label">Students</div>
-          </div>
-        </div>
-
-        <!-- Threshold Section -->
-        <div class="admin-section">
-          <div class="admin-section-header">
-            <h3 class="admin-section-title">Threshold Points</h3>
-          </div>
-          <div class="card" style="padding: var(--space-lg);">
-            <div style="display:flex;align-items:center;gap:var(--space-lg);flex-wrap:wrap;">
-              <div style="flex:1;min-width:200px;">
-                <p style="font:var(--font-body-md);color:var(--on-surface-variant);margin-bottom:var(--space-md);">Students below this total point threshold will see a warning on their dashboard. Admin will see below/above threshold counts.</p>
-                <div style="display:flex;align-items:center;gap:var(--space-md);">
-                  <label style="font:var(--font-label-lg);color:var(--on-surface);">Threshold:</label>
-                  <input type="number" id="threshold-input" class="input-field" style="width:100px;" min="0" max="1000" value="${Number(getThreshold()) || 0}">
-                  <span style="font:var(--font-label-md);color:var(--on-surface-variant);">points</span>
-                  <button class="btn btn-primary btn-sm" id="save-threshold-btn">Save</button>
-                </div>
-              </div>
-              <div style="display:flex;gap:var(--space-lg);">
-                <div style="text-align:center;">
-                  <div style="font:var(--font-headline-md);color:var(--danger);" id="below-count">${allStudents.filter(s => s.totalPoints < getThreshold()).length}</div>
-                  <div style="font:var(--font-label-md);color:var(--on-surface-variant);">Below Threshold</div>
-                </div>
-                <div style="text-align:center;">
-                  <div style="font:var(--font-headline-md);color:var(--success);" id="above-count">${allStudents.filter(s => s.totalPoints >= getThreshold()).length}</div>
-                  <div style="font:var(--font-label-md);color:var(--on-surface-variant);">At/Above Threshold</div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -150,7 +119,7 @@ function renderCoursesAccordion() {
             <div style="font-weight:600;font:var(--font-title-md);">${escapeHtml(c.name)}</div>
             <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description || '')}</div>
           </div>
-          <div style="font:var(--font-label-md);color:var(--on-surface-variant);">${subs.length} subjects &middot; ${stuCount} students</div>
+          <div style="font:var(--font-label-md);color:var(--on-surface-variant);">${subs.length} subjects &middot; ${stuCount} students &middot; threshold ${Number(c.threshold) || 0} pts</div>
           <div style="display:flex;gap:6px;" data-stop="1">
             <button class="btn btn-ghost btn-sm edit-course-btn" data-id="${escapeHtml(c.id)}">Edit</button>
             <button class="btn btn-ghost btn-sm delete-course-btn" data-id="${escapeHtml(c.id)}" style="color:var(--danger);">Delete</button>
@@ -184,6 +153,7 @@ function renderSubjectRow(s) {
         <div style="flex:1;font-weight:500;">${escapeHtml(s.name)}</div>
         <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${activities.length} activities &middot; ${Number(maxPts) || 0} pts max</div>
         <div style="display:flex;gap:6px;" data-stop="1">
+          <button class="btn btn-ghost btn-sm view-rankings-btn" data-id="${escapeHtml(s.id)}">📊 Rankings</button>
           <button class="btn btn-ghost btn-sm edit-subject-btn" data-id="${escapeHtml(s.id)}">Edit</button>
           <button class="btn btn-ghost btn-sm delete-subject-btn" data-id="${escapeHtml(s.id)}" style="color:var(--danger);">Delete</button>
         </div>
@@ -249,20 +219,6 @@ function renderUsersRows() {
 // ===== Event wiring =====
 
 function initAdminEvents() {
-  // Threshold
-  document.getElementById('save-threshold-btn')?.addEventListener('click', () => {
-    const val = parseInt(document.getElementById('threshold-input')?.value);
-    if (isNaN(val) || val < 0) { showToast('Please enter a valid number', 'error'); return; }
-    setThreshold(val);
-    const below = allStudents.filter(s => s.totalPoints < val).length;
-    const above = allStudents.filter(s => s.totalPoints >= val).length;
-    const belowEl = document.getElementById('below-count');
-    const aboveEl = document.getElementById('above-count');
-    if (belowEl) belowEl.textContent = below;
-    if (aboveEl) aboveEl.textContent = above;
-    showToast(`Threshold set to ${val} points`, 'success');
-  });
-
   // Add course
   document.getElementById('add-course-btn')?.addEventListener('click', showAddCourseModal);
 
@@ -317,6 +273,14 @@ function initAdminEvents() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       showAddSubjectModal(btn.dataset.courseId);
+    });
+  });
+
+  // View subject-wise rankings
+  document.querySelectorAll('.view-rankings-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      router.navigate(`/admin/subject/${btn.dataset.id}`);
     });
   });
 
@@ -423,15 +387,21 @@ function showAddCourseModal() {
       <label>Description</label>
       <input type="text" id="new-course-desc" class="input-field" placeholder="e.g., GATE Mechanical Engineering" maxlength="200">
     </div>
+    <div class="input-group" style="margin-bottom: 16px;">
+      <label>Threshold Points</label>
+      <input type="number" id="new-course-threshold" class="input-field" min="0" max="1000" value="100">
+      <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-top:4px;">Students below this total see a warning on their dashboard.</div>
+    </div>
   `;
   showModal('Add Course', content, [
     { id: 'save', label: 'Add Course', class: 'btn-primary', handler: async () => {
       const name = document.getElementById('new-course-name')?.value?.trim();
       const description = document.getElementById('new-course-desc')?.value?.trim();
+      const threshold = parseInt(document.getElementById('new-course-threshold')?.value);
       if (!name) { showToast('Please enter a course name', 'error'); return; }
       const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       if (!id) { showToast('Invalid course name', 'error'); return; }
-      const res = await saveCourse({ id, name, description: description || name });
+      const res = await saveCourse({ id, name, description: description || name, threshold: Number.isFinite(threshold) ? threshold : 100 });
       if (res?.success) {
         showToast(`${name} added!`, 'success');
         renderAdminDashboard();
@@ -452,13 +422,19 @@ function showEditCourseModal(course) {
       <label>Description</label>
       <input type="text" id="edit-course-desc" class="input-field" value="${escapeHtml(course.description || '')}" maxlength="200">
     </div>
+    <div class="input-group" style="margin-bottom: 16px;">
+      <label>Threshold Points</label>
+      <input type="number" id="edit-course-threshold" class="input-field" min="0" max="1000" value="${Number(course.threshold) || 0}">
+      <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-top:4px;">Students below this total see a warning on their dashboard.</div>
+    </div>
   `;
   showModal('Edit Course', content, [
     { id: 'save', label: 'Save', class: 'btn-primary', handler: async () => {
       const name = document.getElementById('edit-course-name')?.value?.trim();
       const description = document.getElementById('edit-course-desc')?.value?.trim();
+      const threshold = parseInt(document.getElementById('edit-course-threshold')?.value);
       if (!name) { showToast('Please enter a course name', 'error'); return; }
-      const res = await saveCourse({ id: course.id, name, description: description || name });
+      const res = await saveCourse({ id: course.id, name, description: description || name, threshold: Number.isFinite(threshold) ? threshold : (course.threshold || 100) });
       if (res?.success) {
         showToast('Course updated', 'success');
         renderAdminDashboard();

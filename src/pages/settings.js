@@ -3,7 +3,7 @@ import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData, setCurrentUserData, isAdmin } from '../utils/auth.js';
 import {
   updateUserProfile, updateUserSettings, getCourses,
-  getThreshold, setThreshold, getAllStudents
+  getAllStudents
 } from '../utils/db.js';
 import { showToast, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
 
@@ -206,8 +206,6 @@ async function renderStudentSettings(user, settings, currentTheme, allCourses) {
 // ADMIN SETTINGS
 // ============================================================
 async function renderAdminSettings(user, settings, currentTheme, allCourses) {
-  const threshold = getThreshold();
-
   return `
     ${renderProfileSection(user, { showIdentifiers: false })}
 
@@ -222,21 +220,6 @@ async function renderAdminSettings(user, settings, currentTheme, allCourses) {
         <div class="stat-card" style="padding:var(--space-md);">
           <div class="stat-card-value" id="admin-student-count">—</div>
           <div class="stat-card-label">Students</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Platform Configuration -->
-    <div class="settings-section">
-      <h3 class="settings-section-title">Platform Configuration</h3>
-      <div class="settings-row">
-        <div class="settings-label">
-          <div class="settings-label-text">Minimum Points Threshold</div>
-          <div class="settings-label-desc">Students below this total are flagged as at-risk</div>
-        </div>
-        <div class="settings-control">
-          <span id="threshold-value" style="font: var(--font-label-lg); color: var(--primary); min-width: 60px; text-align: right;">${threshold} pts</span>
-          <input type="range" class="slider" id="threshold-slider" min="0" max="240" step="10" value="${threshold}">
         </div>
       </div>
     </div>
@@ -307,13 +290,6 @@ function initStudentEvents() {
 }
 
 function initAdminEvents() {
-  // Threshold slider preview
-  const slider = document.getElementById('threshold-slider');
-  const thresholdValue = document.getElementById('threshold-value');
-  slider?.addEventListener('input', () => {
-    thresholdValue.textContent = slider.value + ' pts';
-  });
-
   // Resolve async student count
   getAllStudents().then(list => {
     const el = document.getElementById('admin-student-count');
@@ -356,9 +332,6 @@ async function saveAdminSettings(user) {
     enrollmentAlert: document.getElementById('enrollment-alert-toggle')?.checked ?? true,
     errorReports: document.getElementById('error-reports-toggle')?.checked ?? true,
   };
-  const newThreshold = parseInt(document.getElementById('threshold-slider')?.value);
-  if (!Number.isNaN(newThreshold)) setThreshold(newThreshold);
-
   await updateUserProfile(user.id, updatedProfile);
   await updateUserSettings(user.id, updatedSettings);
   setCurrentUserData({ ...user, ...updatedProfile, settings: updatedSettings });
