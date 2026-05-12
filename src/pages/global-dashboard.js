@@ -1,21 +1,37 @@
-// Global Dashboard - Cross-course leaderboard (Admin only)
+// Global Dashboard — Course rankings + Subject-Wise rankings (Admin only)
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
-import { getGlobalRankings, getCourses } from '../utils/db.js';
+import {
+  getGlobalRankings, getCourses,
+  getCourseSubjectTemplates,
+  getStudentSubjectRankings,
+  getSubjectActivities, getSubjectMaxPoints,
+} from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 import { router } from '../router.js';
 
 let allRankings = [];
 let courses = [];
+let allSubjects = [];           // flat list of CourseSubject templates across all courses
 let currentCourseFilter = '';
 let currentPage = 1;
 let pageSize = 10;
 
+// Subject section state
+let selectedSubjectId = '';
+let subjectRanked = [];          // rankings for the selected subject
+
 export async function renderGlobalDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
-  // Parallel fetches
+
   [allRankings, courses] = await Promise.all([getGlobalRankings(), getCourses()]);
+  // Load templates for every course in parallel.
+  const templateLists = await Promise.all(courses.map(c => getCourseSubjectTemplates(c.id)));
+  allSubjects = templateLists.flat();
+
+  if (!selectedSubjectId && allSubjects.length > 0) selectedSubjectId = allSubjects[0].id;
+
   currentPage = 1;
   currentCourseFilter = '';
 
@@ -31,47 +47,87 @@ export async function renderGlobalDashboard() {
 
       <div id="global-stats">${renderStats(allRankings)}</div>
 
-      <div class="table-controls">
-        <div class="sort-controls">
-          <label>Course:</label>
-          <select id="course-filter" class="input-field" style="width:160px;">
-            <option value="">All Courses</option>
-            ${courses.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
-          </select>
+      <!-- Course Rankings -->
+      <div class="admin-section">
+        <div class="admin-section-header">
+          <h3 class="admin-section-title">Course Rankings</h3>
         </div>
-        <div class="pagination-controls">
-          <label>Show:</label>
-          <select id="page-size-select" class="input-field" style="width:70px;">
-            <option value="10" selected>10</option>
-            <option value="50">50</option>
-            <option value="100">100</option>
-          </select>
-          <span class="page-info" id="page-info"></span>
-          <button class="btn btn-secondary btn-sm" id="prev-page-btn">&larr;</button>
-          <button class="btn btn-secondary btn-sm" id="next-page-btn">&rarr;</button>
+
+        <div class="table-controls">
+          <div class="sort-controls">
+            <label>Course:</label>
+            <select id="course-filter" class="input-field" style="width:160px;">
+              <option value="">All Courses</option>
+              ${courses.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="pagination-controls">
+            <label>Show:</label>
+            <select id="page-size-select" class="input-field" style="width:70px;">
+              <option value="10" selected>10</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+            <span class="page-info" id="page-info"></span>
+            <button class="btn btn-secondary btn-sm" id="prev-page-btn">&larr;</button>
+            <button class="btn btn-secondary btn-sm" id="next-page-btn">&rarr;</button>
+          </div>
+        </div>
+
+        <div class="card" style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Student</th>
+                <th>Course</th>
+                <th>Total Points</th>
+                <th>Progress</th>
+                <th>Streak</th>
+              </tr>
+            </thead>
+            <tbody id="global-tbody"></tbody>
+          </table>
         </div>
       </div>
 
-      <div class="card" style="overflow-x:auto;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Rank</th>
-              <th>Student</th>
-              <th>Course</th>
-              <th>Total Points</th>
-              <th>Progress</th>
-              <th>Streak</th>
-            </tr>
-          </thead>
-          <tbody id="global-tbody"></tbody>
-        </table>
+      <!-- Subject-Wise Rankings -->
+      <div class="admin-section">
+        <div class="admin-section-header">
+          <h3 class="admin-section-title">Subject-Wise Rankings</h3>
+        </div>
+
+        ${allSubjects.length === 0 ? `
+          <div class="card" style="padding:var(--space-xl);text-align:center;color:var(--on-surface-variant);">
+            No subjects yet. Create a course and add subjects to see rankings.
+          </div>
+        ` : `
+          <div class="table-controls">
+            <div class="sort-controls">
+              <label>Subject:</label>
+              <select id="subject-filter" class="input-field" style="min-width:240px;">
+                ${courses.map(c => {
+                  const subs = allSubjects.filter(s => s.courseId === c.id);
+                  if (subs.length === 0) return '';
+                  return `<optgroup label="${escapeHtml(c.name)}">
+                    ${subs.map(s => `<option value="${escapeHtml(s.id)}" ${s.id === selectedSubjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+                  </optgroup>`;
+                }).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div id="subject-rankings-area" class="card" style="overflow-x:auto;padding:var(--space-md);">
+            <div style="text-align:center;color:var(--on-surface-variant);padding:var(--space-md);">Loading…</div>
+          </div>
+        `}
       </div>
     </main>
   </div>`;
 
   initSidebarEvents();
   renderTable();
+  if (allSubjects.length > 0) await renderSubjectRankings();
   initEvents();
 }
 
@@ -82,10 +138,10 @@ function renderStats(list) {
   const avg = total > 0 ? Math.round(list.reduce((s, r) => s + r.totalPoints, 0) / total) : 0;
 
   return `<div class="stat-cards" style="margin-bottom:var(--space-xl);">
-    <div class="stat-card"><div class="stat-card-icon">\uD83D\uDC65</div><div class="stat-card-value">${total}</div><div class="stat-card-label">Total Students</div></div>
-    <div class="stat-card"><div class="stat-card-icon">\uD83D\uDCDA</div><div class="stat-card-value">${totalCourses}</div><div class="stat-card-label">Courses</div></div>
-    <div class="stat-card"><div class="stat-card-icon">\uD83C\uDFC6</div><div class="stat-card-value">${highest}</div><div class="stat-card-label">Highest Score</div></div>
-    <div class="stat-card"><div class="stat-card-icon">\uD83D\uDCCA</div><div class="stat-card-value">${avg}</div><div class="stat-card-label">Average Score</div></div>
+    <div class="stat-card"><div class="stat-card-icon">👥</div><div class="stat-card-value">${total}</div><div class="stat-card-label">Total Students</div></div>
+    <div class="stat-card"><div class="stat-card-icon">📚</div><div class="stat-card-value">${totalCourses}</div><div class="stat-card-label">Courses</div></div>
+    <div class="stat-card"><div class="stat-card-icon">🏆</div><div class="stat-card-value">${highest}</div><div class="stat-card-label">Highest Score</div></div>
+    <div class="stat-card"><div class="stat-card-icon">📊</div><div class="stat-card-value">${avg}</div><div class="stat-card-label">Average Score</div></div>
   </div>`;
 }
 
@@ -124,16 +180,14 @@ function renderTable() {
             <span>${progress}%</span>
           </div>
         </td>
-        <td>\uD83D\uDD25 ${Number(s.streak) || 0}</td>
+        <td>🔥 ${Number(s.streak) || 0}</td>
       </tr>`;
     }).join('');
   }
 
-  // Update stats
   const statsArea = document.getElementById('global-stats');
   if (statsArea) statsArea.innerHTML = renderStats(filtered);
 
-  // Page info
   const pageInfo = document.getElementById('page-info');
   if (pageInfo) pageInfo.textContent = filtered.length > 0 ? `${start + 1}-${Math.min(start + pageSize, filtered.length)} of ${filtered.length}` : '0';
 
@@ -141,6 +195,56 @@ function renderTable() {
   const nextBtn = document.getElementById('next-page-btn');
   if (prevBtn) prevBtn.disabled = currentPage <= 1;
   if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+}
+
+async function renderSubjectRankings() {
+  const area = document.getElementById('subject-rankings-area');
+  if (!area) return;
+  if (!selectedSubjectId) {
+    area.innerHTML = '<div style="text-align:center;color:var(--on-surface-variant);padding:var(--space-md);">Pick a subject.</div>';
+    return;
+  }
+  area.innerHTML = '<div style="text-align:center;color:var(--on-surface-variant);padding:var(--space-md);">Loading…</div>';
+
+  const subject = allSubjects.find(s => s.id === selectedSubjectId);
+  subjectRanked = await getStudentSubjectRankings(selectedSubjectId);
+  const activities = getSubjectActivities(subject);
+  const subjectMax = getSubjectMaxPoints(subject);
+  const sorted = [...subjectRanked].sort((a, b) => (Number(b.subjectTotal) || 0) - (Number(a.subjectTotal) || 0));
+
+  if (sorted.length === 0) {
+    area.innerHTML = `<div style="text-align:center;color:var(--on-surface-variant);padding:var(--space-md);">No student data for this subject yet.</div>`;
+    return;
+  }
+
+  area.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Rank</th>
+          <th>Student</th>
+          ${activities.map(a => `<th>${escapeHtml(a.label)}</th>`).join('')}
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${sorted.map((s, i) => {
+          const rank = i + 1;
+          return `<tr>
+            <td>${rank <= 3 ? `<div class="rank-badge rank-${rank}">${rank}</div>` : `<span style="padding-left:8px">${rank}</span>`}</td>
+            <td>
+              <div style="display:flex;align-items:center;gap:10px">
+                <div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div>
+                <div><div style="font-weight:500">${escapeHtml(s.name)}</div><div style="font:var(--font-label-sm);color:var(--on-surface-variant)">${escapeHtml(s.rollNo || '')}</div></div>
+              </div>
+            </td>
+            ${activities.map(a => `<td>${Number(s.activityPoints?.[a.id]) || 0}/${Number(a.max) || 0}</td>`).join('')}
+            <td style="font-weight:600;color:var(--primary)">${Number(s.subjectTotal) || 0}/${subjectMax}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
 }
 
 function initEvents() {
@@ -164,5 +268,10 @@ function initEvents() {
     const filtered = getFilteredRankings();
     const totalPages = Math.ceil(filtered.length / pageSize);
     if (currentPage < totalPages) { currentPage++; renderTable(); }
+  });
+
+  document.getElementById('subject-filter')?.addEventListener('change', async (e) => {
+    selectedSubjectId = e.target.value;
+    await renderSubjectRankings();
   });
 }
