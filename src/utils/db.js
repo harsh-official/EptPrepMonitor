@@ -210,6 +210,22 @@ export async function getAllStudents(searchQuery = '') {
   return _cachedGet(`/students${qs}`);
 }
 
+// Admin-only: bulk-create local profiles for every student in the parent app.
+// The backend forwards the admin's parent JWT to
+// devapi.exampreptool.com/api/search/students and upserts a User per parentId,
+// then enrolls each into the default course (GATE CS). Idempotent.
+export async function bulkCreateStudentsFromParent() {
+  if (!_isAdmin()) return { success: false, error: 'Forbidden' };
+  try {
+    const result = await api.post('/students/bulk-create-from-parent', {});
+    _invalidate('/students');
+    _invalidate('/enrollments');
+    return result;
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
 export async function getAllStudentsByCourse(courseId, searchQuery = '') {
   if (!_isAdmin()) return [];
   const params = new URLSearchParams();

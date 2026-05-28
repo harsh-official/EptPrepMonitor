@@ -162,4 +162,138 @@ router.get('/:id', requireRole('admin'), async (req, res) => {
   });
 });
 
+// POST /api/students/bulk-create-from-parent  (admin only)
+// Paginates devapi.exampreptool.com/api/search/students using the admin's
+// parent JWT (passed through from the incoming Authorization header), upserts
+// a local User per parent studentId._id, and enrolls each in the default
+// course (case-insensitive "GATE CS"). Idempotent on parentId.
+router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) => {
+  const PARENT_BASE = process.env.PARENT_API_URL || 'https://devapi.exampreptool.com';
+  const DEFAULT_COURSE_NAME = 'GATE CS';
+  const PAGE_SIZE = 100;
+  const MAX_PAGES = 1000;          // safety cap (≈100k records)
+  const PAGE_DELAY_MS = 200;
+
+  const incomingAuth = req.headers.authorization;
+  if (!incomingAuth?.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Missing admin Bearer token' });
+  }
+
+  const defaultCourse = await Course.findOne({
+    name: { $regex: `^${DEFAULT_COURSE_NAME}$`, $options: 'i' },
+  }).select('_id').lean();
+  const enrollDefault = !!defaultCourse;
+
+  let created = 0;
+  let alreadyExisted = 0;
+  let enrolled = 0;
+  let totalScanned = 0;
+  let totalCount = null;
+  const errors = [];
+
+  function nameFor(s) {
+    const u = s.studentId || {};
+    if (typeof u.name === 'string' && u.name.trim()) return u.name.trim();
+    if (typeof u.email === 'string' && u.email.includes('@')) return u.email.split('@')[0];
+    return `Student #${String(u._id || s._id || '').slice(-6)}`;
+  }
+
+  try {
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const url = `${PARENT_BASE}/api/search/students?page=${page}&limit=${PAGE_SIZE}`;
+      const r = await fetch(url, { headers: { Authorization: incomingAuth } });
+      if (!r.ok) {
+        return res.status(502).json({ error: `Parent API returned ${r.status} on page ${page}` });
+      }
+      const body = await r.json();
+      if (!body.success) {
+        return res.status(502).json({ error: `Parent API rejected: ${body.message || 'unknown'}` });
+      }
+      if (totalCount === null && body.extraData?.totalCount != null) {
+        totalCount = body.extraData.totalCount;
+      }
+      const records = Array.isArray(body.data) ? body.data : [];
+      if (records.length === 0) break;
+
+      for (const record of records) {
+        totalScanned++;
+        const su = record.studentId;
+        if (!su || !su._id) continue;
+        if (su.deleted === 'yes') continue;
+
+        const parentId = String(su._id);
+        const email = (su.email && String(su.email).toLowerCase().trim()) || `parent-${parentId}@ept.local`;
+        const name  = nameFor(record);
+
+        try {
+          // findOneAndUpdate with upsert — idempotent.
+          const existing = await User.findOne({ parentId }).select('_id').lean();
+          let user;
+          if (existing) {
+            alreadyExisted++;
+            user = existing;
+          } else {
+            try {
+              user = await User.create({ parentId, email, name, role: 'student' });
+              created++;
+            } catch (err) {
+              if (err?.code === 11000) {
+                // Another row owns this email (e.g. previously seeded). Attach parentId.
+                user = await User.findOneAndUpdate(
+                  { email },
+                  { $set: { parentId }, $setOnInsert: { name, role: 'student' } },
+                  { new: true, upsert: true },
+                );
+                created++;
+              } else {
+                errors.push({ parentId, message: err.message });
+                continue;
+              }
+            }
+          }
+
+          if (enrollDefault) {
+            const has = await Enrollment.findOne({ studentId: user._id, courseId: defaultCourse._id }).select('_id').lean();
+            if (!has) {
+              const now = new Date();
+              await Enrollment.create({
+                studentId: user._id,
+                courseId:  defaultCourse._id,
+                status:    'approved',
+                requestedAt: now,
+                resolvedAt:  now,
+                resolvedBy:  user._id,
+              });
+              enrolled++;
+            }
+          }
+        } catch (err) {
+          errors.push({ parentId, message: err.message });
+        }
+      }
+
+      // If we got fewer than a full page, we're done.
+      if (records.length < PAGE_SIZE) break;
+      // Honest pause between pages.
+      await new Promise(r => setTimeout(r, PAGE_DELAY_MS));
+    }
+
+    res.json({
+      success: true,
+      created,
+      alreadyExisted,
+      enrolled,
+      totalScanned,
+      parentTotal: totalCount,
+      defaultCourse: enrollDefault ? DEFAULT_COURSE_NAME : null,
+      defaultCourseMissing: !enrollDefault,
+      errorCount: errors.length,
+      errors: errors.slice(0, 20),    // truncate
+    });
+  } catch (err) {
+    console.error('bulk-create failed:', err);
+    res.status(500).json({ error: 'Bulk create failed', message: err.message });
+  }
+});
+
 export default router;

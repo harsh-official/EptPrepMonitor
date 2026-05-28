@@ -6,6 +6,7 @@ import {
   getSubjectActivities, getSubjectMaxPoints,
   getDefaultActivities,
   getGlobalRankings,
+  bulkCreateStudentsFromParent,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { router } from '../router.js';
@@ -57,6 +58,20 @@ export async function renderAdminDashboard() {
             <div class="stat-card-icon">\uD83D\uDC65</div>
             <div class="stat-card-value">${totalStudents}</div>
             <div class="stat-card-label">Students</div>
+          </div>
+        </div>
+
+        <!-- Bulk-create student profiles from parent app -->
+        <div class="admin-section">
+          <div class="card" style="padding:var(--space-md);display:flex;align-items:center;gap:var(--space-md);flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;">
+              <div style="font:var(--font-label-lg);color:var(--on-surface);">Bulk-Create Student Profiles</div>
+              <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">
+                Pull every student from ExamPrepTool and create a local profile (default course: GATE CS).
+                Idempotent — safe to re-run.
+              </div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="bulk-create-students-btn">📥 Bulk Create</button>
           </div>
         </div>
 
@@ -221,6 +236,37 @@ function renderUsersRows() {
 function initAdminEvents() {
   // Add course
   document.getElementById('add-course-btn')?.addEventListener('click', showAddCourseModal);
+
+  // Bulk-create students from parent
+  document.getElementById('bulk-create-students-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (!confirm('This will pull every student from ExamPrepTool and create a local profile for each one (default course: GATE CS). Continue?')) return;
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = 'Working… (may take a minute)';
+    try {
+      const res = await bulkCreateStudentsFromParent();
+      if (res?.success) {
+        const parts = [
+          `Created ${res.created}`,
+          `Already existed ${res.alreadyExisted}`,
+          `Enrolled ${res.enrolled}`,
+          `Scanned ${res.totalScanned}`,
+        ];
+        if (res.parentTotal != null) parts.push(`Parent total ${res.parentTotal}`);
+        if (res.defaultCourseMissing) parts.push('⚠️ GATE CS course missing — created users but skipped enrollment');
+        showToast(parts.join(' · '), res.errorCount ? 'warning' : 'success');
+        renderAdminDashboard();
+      } else {
+        showToast(res?.error || 'Bulk create failed', 'error');
+      }
+    } catch (err) {
+      showToast(err.message || 'Bulk create failed', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
 
   // Course header toggle (expand/collapse)
   document.querySelectorAll('.admin-course-header').forEach(header => {
