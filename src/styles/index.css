@@ -169,13 +169,19 @@ input, select, textarea {
 ul, ol { list-style: none; }
 
 /* Scrollbar */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.04); }
 ::-webkit-scrollbar-thumb {
-  background: var(--outline-variant);
+  background: var(--on-surface-variant);
+  border: 2px solid transparent;
+  background-clip: padding-box;
   border-radius: var(--radius-full);
+  min-height: 40px;
 }
-::-webkit-scrollbar-thumb:hover { background: var(--outline); }
+::-webkit-scrollbar-thumb:hover { background: var(--primary); background-clip: padding-box; }
+
+/* Firefox */
+* { scrollbar-width: thin; scrollbar-color: var(--on-surface-variant) rgba(0, 0, 0, 0.04); }
 
 /* ============================================================
    APP LAYOUT

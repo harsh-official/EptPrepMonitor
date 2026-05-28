@@ -66,34 +66,39 @@ export async function protect(req, res, next) {
     await user.save();
   }
 
-  // Auto-enroll students in every existing course on each authenticated
-  // request. Idempotent — a no-op once the student has all enrollments.
+  // Auto-enroll students in the default course (GATE CS) on each authenticated
+  // request. Idempotent — a no-op once the student is enrolled. Subject docs
+  // for the course's templates are cloned with all activity values at 0.
   if (user.role === 'student') {
-    try { await autoEnrollAll(user._id); } catch (e) { console.warn('auto-enroll failed:', e.message); }
+    try { await autoEnrollDefault(user._id); } catch (e) { console.warn('auto-enroll failed:', e.message); }
   }
 
   req.user = user;
   next();
 }
 
-async function autoEnrollAll(userId) {
-  const [courses, existing] = await Promise.all([
-    Course.find().select('_id').lean(),
-    Enrollment.find({ studentId: userId }).select('courseId').lean(),
-  ]);
-  if (!courses.length) return;
-  const have = new Set(existing.map(e => String(e.courseId)));
-  const toCreate = courses.filter(c => !have.has(String(c._id)));
-  if (!toCreate.length) return;
+const DEFAULT_COURSE_NAME = 'GATE CS';
+
+async function autoEnrollDefault(userId) {
+  // Match the canonical default course by name (case-insensitive). If it
+  // doesn't exist yet (e.g. fresh DB before admin seeds), do nothing.
+  const course = await Course.findOne({
+    name: { $regex: `^${DEFAULT_COURSE_NAME}$`, $options: 'i' },
+  }).select('_id').lean();
+  if (!course) return;
+
+  const exists = await Enrollment.findOne({ studentId: userId, courseId: course._id }).select('_id').lean();
+  if (exists) return;
+
   const now = new Date();
-  await Enrollment.insertMany(toCreate.map(c => ({
+  await Enrollment.create({
     studentId: userId,
-    courseId: c._id,
+    courseId: course._id,
     status: 'approved',
     requestedAt: now,
     resolvedAt: now,
     resolvedBy: userId,
-  })));
+  });
 }
 
 export function requireRole(...roles) {
