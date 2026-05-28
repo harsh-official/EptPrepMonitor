@@ -3,6 +3,7 @@ import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData, setCurrentUserData, isAdmin } from '../utils/auth.js';
 import {
   updateUserProfile, updateUserSettings, getCourses,
+  getStudentEnrollments, requestEnrollment,
   getAllStudents
 } from '../utils/db.js';
 import { showToast, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
@@ -108,8 +109,49 @@ function renderAppearanceSection(currentTheme) {
 // STUDENT SETTINGS
 // ============================================================
 async function renderStudentSettings(user, settings, currentTheme, allCourses) {
+  const myEnrollments = await getStudentEnrollments(user?.id || '');
+  const enrolledIds = new Set(myEnrollments.filter(e => e.status === 'approved').map(e => e.courseId));
+  const enrolled = allCourses.filter(c => enrolledIds.has(c.id));
+  const available = allCourses.filter(c => !enrolledIds.has(c.id));
+
   return `
     ${renderProfileSection(user, { showIdentifiers: true })}
+
+    <!-- My Courses -->
+    <div class="settings-section">
+      <h3 class="settings-section-title">My Courses</h3>
+      <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-bottom:var(--space-md);">
+        You're enrolled in these courses. You can join additional ones any time.
+      </div>
+      <div class="enrollment-list" style="display:flex;flex-direction:column;gap:var(--space-sm);">
+        ${enrolled.length > 0 ? enrolled.map(c => `
+          <div class="enrollment-item" style="display:flex;align-items:center;justify-content:space-between;padding:var(--space-sm) var(--space-md);background:var(--surface-container);border-radius:8px;">
+            <div>
+              <div style="font:var(--font-label-lg);color:var(--on-surface);">${escapeHtml(c.name)}</div>
+              <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description || '')}</div>
+            </div>
+            <span class="badge badge-success">Enrolled</span>
+          </div>
+        `).join('') : '<div style="font:var(--font-body-md);color:var(--on-surface-variant);">No courses yet.</div>'}
+      </div>
+
+      ${available.length > 0 ? `
+        <div style="margin-top:var(--space-lg);padding-top:var(--space-lg);border-top:1px solid var(--outline-variant);">
+          <div style="font:var(--font-label-lg);color:var(--on-surface);margin-bottom:var(--space-md);">Enroll in Another Course</div>
+          <div style="display:flex;flex-direction:column;gap:var(--space-sm);">
+            ${available.map(c => `
+              <div class="enrollment-item" style="display:flex;align-items:center;justify-content:space-between;padding:var(--space-sm) var(--space-md);background:var(--surface-container);border-radius:8px;">
+                <div>
+                  <div style="font:var(--font-label-lg);color:var(--on-surface);">${escapeHtml(c.name)}</div>
+                  <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description || '')}</div>
+                </div>
+                <button class="btn btn-primary btn-sm enroll-course-btn" data-course-id="${escapeHtml(c.id)}">Enroll</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
 
     <!-- Study Preferences -->
     <div class="settings-section">
@@ -287,6 +329,24 @@ function initStudentEvents() {
     hoursValue.textContent = slider.value + ' hrs';
   });
 
+  // Enroll in additional course
+  document.querySelectorAll('.enroll-course-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const courseId = btn.dataset.courseId;
+      const user = getCurrentUserData();
+      btn.disabled = true;
+      btn.textContent = 'Enrolling…';
+      const res = await requestEnrollment(user?.id || '', courseId);
+      if (res?.success) {
+        showToast('Enrolled!', 'success');
+        renderSettings();
+      } else {
+        showToast(res?.error || 'Could not enroll', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Enroll';
+      }
+    });
+  });
 }
 
 function initAdminEvents() {
