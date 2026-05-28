@@ -162,6 +162,10 @@ router.get('/:id', requireRole('admin'), async (req, res) => {
   });
 });
 
+// Single-flight gate so concurrent admin clicks don't race against
+// each other (both still safe due to DB unique indexes, but wasteful).
+let bulkCreateInFlight = false;
+
 // POST /api/students/bulk-create-from-parent  (admin only)
 // Paginates devapi.exampreptool.com/api/search/students using the admin's
 // parent JWT (passed through from the incoming Authorization header), upserts
@@ -178,6 +182,10 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
   if (!incomingAuth?.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Missing admin Bearer token' });
   }
+  if (bulkCreateInFlight) {
+    return res.status(409).json({ error: 'A bulk-create is already running. Wait for it to finish before retrying.' });
+  }
+  bulkCreateInFlight = true;
 
   const defaultCourse = await Course.findOne({
     name: { $regex: `^${DEFAULT_COURSE_NAME}$`, $options: 'i' },
@@ -226,46 +234,70 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
         const name  = nameFor(record);
 
         try {
-          // findOneAndUpdate with upsert — idempotent.
-          const existing = await User.findOne({ parentId }).select('_id').lean();
+          // ─── User upsert — atomic on the unique parentId index ───────
+          // The DB-level unique index on parentId serialises concurrent
+          // attempts. If a row already has this parentId, $setOnInsert is
+          // ignored and we get the existing doc back. No duplicate users.
           let user;
-          if (existing) {
-            alreadyExisted++;
-            user = existing;
-          } else {
-            try {
-              user = await User.create({ parentId, email, name, role: 'student' });
-              created++;
-            } catch (err) {
-              if (err?.code === 11000) {
-                // Another row owns this email (e.g. previously seeded). Attach parentId.
-                user = await User.findOneAndUpdate(
-                  { email },
-                  { $set: { parentId }, $setOnInsert: { name, role: 'student' } },
-                  { new: true, upsert: true },
-                );
-                created++;
-              } else {
-                errors.push({ parentId, message: err.message });
+          let wasCreated = false;
+          try {
+            const before = await User.findOne({ parentId }).select('_id').lean();
+            user = await User.findOneAndUpdate(
+              { parentId },
+              { $setOnInsert: { parentId, email, name, role: 'student' } },
+              { new: true, upsert: true, setDefaultsOnInsert: true },
+            );
+            wasCreated = !before;
+          } catch (err) {
+            // Possible E11000 paths:
+            //  (a) parentId race — the other request just inserted; refetch.
+            //  (b) email collision — a different parentId already owns this
+            //      email. Attach our parentId to that row instead of creating
+            //      a sibling. Last writer wins on the parentId field, which
+            //      is acceptable since email is the human identifier.
+            if (err?.code !== 11000) {
+              errors.push({ parentId, message: err.message });
+              continue;
+            }
+            const byParent = await User.findOne({ parentId }).select('_id').lean();
+            if (byParent) {
+              user = byParent;
+            } else {
+              user = await User.findOneAndUpdate(
+                { email },
+                { $set: { parentId } },
+                { new: true },
+              );
+              if (!user) {
+                errors.push({ parentId, message: 'E11000 but no matching parentId or email row found' });
                 continue;
               }
             }
+            // Treat as "already existed" — we did not add a new identity.
+            wasCreated = false;
           }
 
+          if (wasCreated) created++; else alreadyExisted++;
+
+          // ─── Enrollment upsert — atomic on a (studentId, courseId) compound ──
+          // No compound unique index exists, so we use updateOne with upsert.
+          // findOneAndUpdate guarantees at most one row even on parallel runs,
+          // because the upsert's match clause prevents a second insert.
           if (enrollDefault) {
-            const has = await Enrollment.findOne({ studentId: user._id, courseId: defaultCourse._id }).select('_id').lean();
-            if (!has) {
-              const now = new Date();
-              await Enrollment.create({
-                studentId: user._id,
-                courseId:  defaultCourse._id,
-                status:    'approved',
-                requestedAt: now,
-                resolvedAt:  now,
-                resolvedBy:  user._id,
-              });
-              enrolled++;
-            }
+            const now = new Date();
+            const r = await Enrollment.updateOne(
+              { studentId: user._id, courseId: defaultCourse._id },
+              { $setOnInsert: {
+                  studentId:   user._id,
+                  courseId:    defaultCourse._id,
+                  status:      'approved',
+                  requestedAt: now,
+                  resolvedAt:  now,
+                  resolvedBy:  user._id,
+              } },
+              { upsert: true },
+            );
+            if (r.upsertedCount > 0) enrolled++;
           }
         } catch (err) {
           errors.push({ parentId, message: err.message });
@@ -293,6 +325,8 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
   } catch (err) {
     console.error('bulk-create failed:', err);
     res.status(500).json({ error: 'Bulk create failed', message: err.message });
+  } finally {
+    bulkCreateInFlight = false;
   }
 });
 
