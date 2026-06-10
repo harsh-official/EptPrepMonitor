@@ -3,7 +3,7 @@ import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
 
 // Decode JWT payload without verifying signature.
-// The parent app (devapi.exampreptool.com) signs tokens with a secret we
+// The parent app (api.exampreptool.com) signs tokens with a secret we
 // don't have, and exposes no /me endpoint to verify against. We trust the
 // claims after checking exp. Known limitation: see CLAUDE.md / handoff notes.
 function decodeJwt(token) {

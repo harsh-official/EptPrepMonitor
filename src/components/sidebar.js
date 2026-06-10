@@ -53,7 +53,7 @@ export function renderSidebar(activeItem = 'home') {
       </nav>
 
       <div class="sidebar-footer">
-        <a href="https://dev.exampreptool.com/subscribeCourses" class="sidebar-nav-item" id="back-btn">
+        <a href="https://exampreptool.com/subscribeCourses" class="sidebar-nav-item" id="back-btn">
           <span class="nav-icon">\u2190</span>
           <span class="nav-label">Back to ExamPrepTool</span>
         </a>

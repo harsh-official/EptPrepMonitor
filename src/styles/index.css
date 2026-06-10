@@ -1632,14 +1632,38 @@ ul, ol { list-style: none; }
 .slider {
   width: 200px;
   -webkit-appearance: none;
+  appearance: none;
   height: 6px;
   border-radius: var(--radius-full);
   background: var(--surface-container);
   outline: none;
 }
 
+.slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+}
+
+.slider::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+}
+
 .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary-container);
+  cursor: pointer;
+  border: 2px solid var(--primary);
+  margin-top: -7px;
+}
+
+.slider::-moz-range-thumb {
   width: 20px;
   height: 20px;
   border-radius: 50%;
@@ -1943,6 +1967,7 @@ ul, ol { list-style: none; }
   flex: 1;
   max-width: 220px;
   -webkit-appearance: none;
+  appearance: none;
   height: 6px;
   border-radius: var(--radius-full);
   background: var(--surface-container);
@@ -1950,14 +1975,28 @@ ul, ol { list-style: none; }
   cursor: pointer;
 }
 
+.activity-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+}
+
+.activity-slider::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+}
+
 .activity-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
+  appearance: none;
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background: var(--primary-container);
   cursor: pointer;
   border: 2px solid var(--primary);
+  margin-top: -7px;
   transition: transform var(--transition-fast);
 }
 

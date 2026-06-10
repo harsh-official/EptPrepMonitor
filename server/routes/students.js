@@ -167,12 +167,12 @@ router.get('/:id', requireRole('admin'), async (req, res) => {
 let bulkCreateInFlight = false;
 
 // POST /api/students/bulk-create-from-parent  (admin only)
-// Paginates devapi.exampreptool.com/api/search/students using the admin's
+// Paginates api.exampreptool.com/api/search/students using the admin's
 // parent JWT (passed through from the incoming Authorization header), upserts
 // a local User per parent studentId._id, and enrolls each in the default
 // course (case-insensitive "GATE CS"). Idempotent on parentId.
 router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) => {
-  const PARENT_BASE = process.env.PARENT_API_URL || 'https://devapi.exampreptool.com';
+  const PARENT_BASE = process.env.PARENT_API_URL || 'https://api.exampreptool.com';
   const DEFAULT_COURSE_NAME = 'GATE CS';
   const PAGE_SIZE = 100;
   const MAX_PAGES = 1000;          // safety cap (≈100k records)
