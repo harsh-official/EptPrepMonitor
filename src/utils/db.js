@@ -319,12 +319,12 @@ export async function getSubjectById(subjectId) {
 
 export async function getStudentSubjectRankings(subjectId) {
   if (!subjectId) return [];
-  return _cachedGet(`/students/subject-rankings/${subjectId}`);
+  return _cachedGet(`/students/subject-rankings/${subjectId}`, TTL_LONG);
 }
 
 export async function getGlobalRankings(courseId) {
   const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
-  return _cachedGet(`/students/rankings${qs}`);
+  return _cachedGet(`/students/rankings${qs}`, TTL_LONG);
 }
 
 

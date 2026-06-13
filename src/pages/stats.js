@@ -14,7 +14,7 @@ export async function renderStats() {
   const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  // Parallel fetches: subjects + course-scoped rankings.
+  // Parallel fetches: subjects + course-scoped rankings + first subject ranking
   const [subjects, students] = await Promise.all([
     getUserSubjects(user?.id || 'demo', selectedCourseId),
     selectedCourseId ? getGlobalRankings(selectedCourseId) : Promise.resolve([]),

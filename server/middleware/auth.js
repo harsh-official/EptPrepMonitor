@@ -2,6 +2,10 @@ import User from '../models/User.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
 
+// ── Auth user cache — avoids 2-3 MongoDB Atlas roundtrips per request ──
+const _userCache    = new Map();
+const USER_CACHE_TTL = 60_000; // 60 seconds
+
 // Decode JWT payload without verifying signature.
 // The parent app (api.exampreptool.com) signs tokens with a secret we
 // don't have, and exposes no /me endpoint to verify against. We trust the
@@ -41,6 +45,13 @@ export async function protect(req, res, next) {
   const role = mapRole(claims, req.headers);
   const parentId = String(claims.id);
 
+  // ── In-memory user cache (avoids Atlas roundtrip on every request) ──
+  const cached = _userCache.get(parentId);
+  if (cached && cached.expiresAt > Date.now()) {
+    req.user = cached.user;
+    return next();
+  }
+
   let user = await User.findOne({ parentId });
   if (!user) {
     const email = claims.email || `${parentId}@parent.local`;
@@ -66,12 +77,13 @@ export async function protect(req, res, next) {
     await user.save();
   }
 
-  // Auto-enroll students in the default course (GATE CS) on each authenticated
-  // request. Idempotent — a no-op once the student is enrolled. Subject docs
-  // for the course's templates are cloned with all activity values at 0.
+  // Auto-enroll students in the default course (GATE CS) once per cache cycle.
   if (user.role === 'student') {
     try { await autoEnrollDefault(user._id); } catch (e) { console.warn('auto-enroll failed:', e.message); }
   }
+
+  // Cache user for 60 seconds — eliminates 2-3 Atlas queries per page navigation
+  _userCache.set(parentId, { user, expiresAt: Date.now() + USER_CACHE_TTL });
 
   req.user = user;
   next();

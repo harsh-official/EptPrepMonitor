@@ -10,6 +10,25 @@ import { protect, requireRole } from '../middleware/auth.js';
 const router = express.Router();
 router.use(protect);
 
+// ── Server-side response cache for expensive endpoints ──
+const _responseCache = new Map();
+const RESP_CACHE_TTL = 30_000; // 30 seconds
+
+function getCachedResponse(key) {
+  const hit = _responseCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.data;
+  return null;
+}
+
+function setCachedResponse(key, data) {
+  _responseCache.set(key, { data, expiresAt: Date.now() + RESP_CACHE_TTL });
+}
+
+/** Invalidate all cached responses (call after writes). */
+export function invalidateRankingsCache() {
+  _responseCache.clear();
+}
+
 function safeUser(u) {
   const obj = u.toObject ? u.toObject() : { ...u };
   const { _id, password, __v, ...rest } = obj;
@@ -45,6 +64,9 @@ router.get('/', requireRole('admin'), async (req, res) => {
 // Returns one row per (student × course) with totalPoints, progress%, course, streak.
 router.get('/rankings', async (req, res) => {
   const courseId = req.query.courseId;
+  const cacheKey = `rankings:${courseId || 'all'}`;
+  const cached = getCachedResponse(cacheKey);
+  if (cached) return res.json(cached);
 
   // Load courses + per-course max-points from CourseSubject templates.
   const allCourses = await Course.find().lean();
@@ -112,6 +134,7 @@ router.get('/rankings', async (req, res) => {
   }).filter(Boolean);
 
   result.sort((a, b) => b.totalPoints - a.totalPoints);
+  setCachedResponse(cacheKey, result);
   res.json(result);
 });
 
@@ -119,8 +142,13 @@ router.get('/rankings', async (req, res) => {
 // Accepts either a Subject doc id OR a CourseSubject template id, and returns
 // all students' progress on the matching (courseId, name) subject.
 router.get('/subject-rankings/:subjectId', async (req, res) => {
-  let ref = await Subject.findById(req.params.subjectId).lean().catch(() => null);
-  if (!ref) ref = await CourseSubject.findById(req.params.subjectId).lean().catch(() => null);
+  const subjectId = req.params.subjectId;
+  const cacheKey = `subj-rank:${subjectId}`;
+  const cached = getCachedResponse(cacheKey);
+  if (cached) return res.json(cached);
+
+  let ref = await Subject.findById(subjectId).lean().catch(() => null);
+  if (!ref) ref = await CourseSubject.findById(subjectId).lean().catch(() => null);
   if (!ref) return res.json([]);
   const peers = await Subject.find({
     courseId: ref.courseId,
@@ -146,6 +174,7 @@ router.get('/subject-rankings/:subjectId', async (req, res) => {
     };
   });
   result.sort((a, b) => b.subjectTotal - a.subjectTotal);
+  setCachedResponse(cacheKey, result);
   res.json(result);
 });
 
