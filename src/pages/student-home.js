@@ -17,7 +17,7 @@ export async function renderHome() {
   const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
   if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  // Load data for selected course (parallel — they don't depend on each other)
+  // Parallel fetches — subjects + today's plans load at the same time
   const todayStr = new Date().toISOString().split('T')[0];
   const [subjects, todayPlans] = await Promise.all([
     getUserSubjects(user?.id || 'demo', selectedCourseId),

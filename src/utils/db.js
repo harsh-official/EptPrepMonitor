@@ -286,7 +286,7 @@ export async function deleteCourse(courseId) {
 // ============================================================
 export async function getCourseSubjectTemplates(courseId) {
   const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
-  return _cachedGet(`/course-subjects${qs}`);
+  return _cachedGet(`/course-subjects${qs}`, TTL_LONG);
 }
 
 export async function saveCourseSubjectTemplate(template) {
@@ -333,7 +333,7 @@ export async function getGlobalRankings(courseId) {
 // ============================================================
 export async function getEnrollments(filters = {}) {
   const params = new URLSearchParams(filters);
-  return _cachedGet(`/enrollments?${params}`);
+  return _cachedGet(`/enrollments?${params}`, TTL_LONG);
 }
 
 export async function getStudentEnrollments(studentId) {
