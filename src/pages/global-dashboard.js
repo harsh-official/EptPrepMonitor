@@ -2,7 +2,7 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import {
   getGlobalRankings, getCourses,
-  getCourseSubjectTemplates,
+  getAllCourseSubjectTemplates,
   getStudentSubjectRankings,
   getSubjectActivities, getSubjectMaxPoints,
 } from '../utils/db.js';
@@ -25,10 +25,9 @@ export async function renderGlobalDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
 
-  [allRankings, courses] = await Promise.all([getGlobalRankings(), getCourses()]);
-  // Load templates for every course in parallel.
-  const templateLists = await Promise.all(courses.map(c => getCourseSubjectTemplates(c.id)));
-  allSubjects = templateLists.flat();
+  [allRankings, courses, allSubjects] = await Promise.all([
+    getGlobalRankings(), getCourses(), getAllCourseSubjectTemplates()
+  ]);
 
   if (!selectedSubjectId && allSubjects.length > 0) selectedSubjectId = allSubjects[0].id;
 

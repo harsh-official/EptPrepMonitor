@@ -12,7 +12,7 @@ router.use(protect);
 
 // ── Server-side response cache for expensive endpoints ──
 const _responseCache = new Map();
-const RESP_CACHE_TTL = 30_000; // 30 seconds
+const RESP_CACHE_TTL = 120_000; // 2 minutes — rankings change infrequently
 
 function getCachedResponse(key) {
   const hit = _responseCache.get(key);
@@ -43,6 +43,10 @@ function safeDoc(d) {
 // GET /api/students?search=&courseId=  (faculty/admin)
 router.get('/', requireRole('admin'), async (req, res) => {
   const { search, courseId } = req.query;
+  const cacheKey = `students:${search || ''}:${courseId || ''}`;
+  const cached = getCachedResponse(cacheKey);
+  if (cached) return res.json(cached);
+
   const filter = { role: 'student' };
   if (search) {
     filter.$or = [
@@ -57,7 +61,9 @@ router.get('/', requireRole('admin'), async (req, res) => {
     const ids = new Set(enrolled.map(e => String(e.studentId)));
     students = students.filter(s => ids.has(String(s._id)));
   }
-  res.json(students.map(safeUser));
+  const result = students.map(safeUser);
+  setCachedResponse(cacheKey, result);
+  res.json(result);
 });
 
 // GET /api/students/rankings?courseId=  — accessible to any authenticated user.

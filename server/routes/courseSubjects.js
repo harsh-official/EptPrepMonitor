@@ -8,6 +8,18 @@ import { protect, requireRole } from '../middleware/auth.js';
 const router = express.Router();
 router.use(protect);
 
+// ── Server-side response cache ──
+const _cache = new Map();
+const CACHE_TTL = 120_000; // 2 minutes
+
+function getCached(key) {
+  const hit = _cache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.data;
+  return null;
+}
+function setCache(key, data) { _cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL }); }
+function clearCache() { _cache.clear(); }
+
 function safe(t) {
   const obj = t.toObject ? t.toObject() : { ...t };
   const { _id, __v, ...rest } = obj;
@@ -16,10 +28,17 @@ function safe(t) {
 
 // GET /api/course-subjects?courseId=...  — any authenticated user
 router.get('/', async (req, res) => {
+  const courseId = req.query.courseId || '';
+  const cacheKey = `cs:${courseId}`;
+  const cached = getCached(cacheKey);
+  if (cached) return res.json(cached);
+
   const filter = {};
-  if (req.query.courseId) filter.courseId = req.query.courseId;
+  if (courseId) filter.courseId = courseId;
   const templates = await CourseSubject.find(filter).lean();
-  res.json(templates.map(t => ({ id: String(t._id), ...t, _id: undefined, __v: undefined })));
+  const result = templates.map(t => ({ id: String(t._id), ...t, _id: undefined, __v: undefined }));
+  setCache(cacheKey, result);
+  res.json(result);
 });
 
 // GET /api/course-subjects/:id
@@ -71,6 +90,7 @@ router.post('/', requireRole('admin'), async (req, res) => {
       if (toCreate.length) await Subject.insertMany(toCreate);
     }
 
+    clearCache();
     res.json({ success: true, id: String(template._id) });
   } catch (err) {
     if (err?.code === 11000) {
@@ -88,6 +108,7 @@ router.delete('/:id', requireRole('admin'), async (req, res) => {
     if (!template) return res.status(404).json({ error: 'Not found' });
     await Subject.deleteMany({ courseId: template.courseId, name: template.name });
     await template.deleteOne();
+    clearCache();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });

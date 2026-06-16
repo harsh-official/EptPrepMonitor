@@ -16,7 +16,7 @@ function _denied()           { return { success: false, error: 'Not found' }; }
 const _cache    = new Map();
 const _inflight = new Map();
 const TTL_SHORT = 10_000;
-const TTL_LONG  = 60_000;
+const TTL_LONG  = 120_000;
 
 async function _cachedGet(path, ttl = TTL_SHORT) {
   const hit = _cache.get(path);
@@ -324,6 +324,11 @@ export async function deleteCourseSubjectTemplate(templateId) {
 export async function getSubjectsByCourse(courseId) {
   if (!courseId) return [];
   return getCourseSubjectTemplates(courseId);
+}
+
+// Fetch ALL templates in one request (avoids N requests for N courses).
+export async function getAllCourseSubjectTemplates() {
+  return _cachedGet('/course-subjects', TTL_LONG);
 }
 
 export async function getSubjectById(subjectId) {

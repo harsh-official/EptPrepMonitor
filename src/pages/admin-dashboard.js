@@ -2,7 +2,7 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import {
   getCourses, saveCourse, deleteCourse,
-  getCourseSubjectTemplates, saveCourseSubjectTemplate, deleteCourseSubjectTemplate,
+  getAllCourseSubjectTemplates, saveCourseSubjectTemplate, deleteCourseSubjectTemplate,
   getSubjectActivities, getSubjectMaxPoints,
   getDefaultActivities,
   getGlobalRankings,
@@ -24,13 +24,10 @@ const expandedSubjectIds = new Set();
 export async function renderAdminDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
-  // Parallel fetches — independent calls
-  [courses, allStudents] = await Promise.all([
-    getCourses(), getGlobalRankings()
+  // Parallel fetches — all 3 independent calls at once (single HTTP each)
+  [courses, allStudents, allSubjects] = await Promise.all([
+    getCourses(), getGlobalRankings(), getAllCourseSubjectTemplates()
   ]);
-  // Load course-subject templates for every course in parallel.
-  const templateLists = await Promise.all(courses.map(c => getCourseSubjectTemplates(c.id)));
-  allSubjects = templateLists.flat();
 
   const totalStudents = allStudents.length;
   const totalSubjects = allSubjects.length;
@@ -129,13 +126,13 @@ function renderCoursesAccordion() {
     const expanded = expandedCourseIds.has(c.id);
     return `
       <div class="admin-course-row card" style="margin-bottom:var(--space-md);padding:0;overflow:hidden;">
-        <div class="admin-course-header" data-course-id="${escapeHtml(c.id)}" style="display:flex;align-items:center;gap:var(--space-md);padding:var(--space-md) var(--space-lg);cursor:pointer;">
-          <span style="font-size:1.1rem;transform:rotate(${expanded ? 90 : 0}deg);transition:transform .15s;">&#9656;</span>
-          <div style="flex:1;">
-            <div style="font-weight:600;font:var(--font-title-md);">${escapeHtml(c.name)}</div>
-            <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description || '')}</div>
+        <div class="admin-course-header" data-course-id="${escapeHtml(c.id)}" style="display:flex;align-items:center;gap:var(--space-md);padding:var(--space-md) var(--space-lg);cursor:pointer;min-width:0;">
+          <span style="font-size:1.1rem;transform:rotate(${expanded ? 90 : 0}deg);transition:transform .15s;flex-shrink:0;">&#9656;</span>
+          <div style="flex:1;min-width:0;overflow:hidden;">
+            <div style="font-weight:600;font:var(--font-title-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.name)}</div>
+            <div style="font:var(--font-label-sm);color:var(--on-surface-variant);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.description || '')}</div>
           </div>
-          <div style="font:var(--font-label-md);color:var(--on-surface-variant);">${subs.length} subjects &middot; ${stuCount} students &middot; threshold ${Number(c.threshold) || 0} pts</div>
+          <div style="font:var(--font-label-md);color:var(--on-surface-variant);white-space:nowrap;flex-shrink:0;">${subs.length} subjects &middot; ${stuCount} students &middot; threshold ${Number(c.threshold) || 0} pts</div>
           <div style="display:flex;gap:6px;" data-stop="1">
             <button class="btn btn-ghost btn-sm edit-course-btn" data-id="${escapeHtml(c.id)}">Edit</button>
             <button class="btn btn-ghost btn-sm delete-course-btn" data-id="${escapeHtml(c.id)}" style="color:var(--danger);">Delete</button>
@@ -163,11 +160,11 @@ function renderSubjectRow(s) {
   const maxPts = getSubjectMaxPoints(s);
   return `
     <div class="admin-subject-row" style="border:1px solid rgba(70,69,85,0.08);border-radius:8px;margin-bottom:var(--space-sm);background:var(--surface);">
-      <div class="admin-subject-header" data-subject-id="${escapeHtml(s.id)}" style="display:flex;align-items:center;gap:var(--space-md);padding:var(--space-sm) var(--space-md);cursor:pointer;">
-        <span style="transform:rotate(${expanded ? 90 : 0}deg);transition:transform .15s;">&#9656;</span>
-        <div class="color-dot" style="background:${escapeHtml(s.color)};width:12px;height:12px;border-radius:50%;"></div>
-        <div style="flex:1;font-weight:500;">${escapeHtml(s.name)}</div>
-        <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${activities.length} activities &middot; ${Number(maxPts) || 0} pts max</div>
+      <div class="admin-subject-header" data-subject-id="${escapeHtml(s.id)}" style="display:flex;align-items:center;gap:var(--space-md);padding:var(--space-sm) var(--space-md);cursor:pointer;min-width:0;">
+        <span style="transform:rotate(${expanded ? 90 : 0}deg);transition:transform .15s;flex-shrink:0;">&#9656;</span>
+        <div class="color-dot" style="background:${escapeHtml(s.color)};width:12px;height:12px;border-radius:50%;flex-shrink:0;"></div>
+        <div style="flex:1;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.name)}</div>
+        <div style="font:var(--font-label-sm);color:var(--on-surface-variant);white-space:nowrap;flex-shrink:0;">${activities.length} activities &middot; ${Number(maxPts) || 0} pts max</div>
         <div style="display:flex;gap:6px;" data-stop="1">
           <button class="btn btn-ghost btn-sm view-rankings-btn" data-id="${escapeHtml(s.id)}">📊 Rankings</button>
           <button class="btn btn-ghost btn-sm edit-subject-btn" data-id="${escapeHtml(s.id)}">Edit</button>
