@@ -7,6 +7,7 @@ import {
   getDefaultActivities,
   getGlobalRankings,
   bulkCreateStudentsFromParent,
+  getBulkCreateStatus,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { router } from '../router.js';
@@ -237,34 +238,60 @@ function initAdminEvents() {
   // Add course
   document.getElementById('add-course-btn')?.addEventListener('click', showAddCourseModal);
 
-  // Bulk-create students from parent
+  // Bulk-create students from parent (background job)
   document.getElementById('bulk-create-students-btn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
-    if (!confirm('This will pull every student from ExamPrepTool and create a local profile for each one (default course: GATE CS). Continue?')) return;
+    if (!confirm('This will pull every student from ExamPrepTool and create a local profile for each one (default course: GATE CS). It runs in the background; you can leave this page. Continue?')) return;
     btn.disabled = true;
     const orig = btn.textContent;
-    btn.textContent = 'Working… (may take a minute)';
+    btn.textContent = 'Starting…';
     try {
-      const res = await bulkCreateStudentsFromParent();
-      if (res?.success) {
-        const parts = [
-          `Created ${res.created}`,
-          `Already existed ${res.alreadyExisted}`,
-          `Enrolled ${res.enrolled}`,
-          `Scanned ${res.totalScanned}`,
-        ];
-        if (res.parentTotal != null) parts.push(`Parent total ${res.parentTotal}`);
-        if (res.defaultCourseMissing) parts.push('⚠️ GATE CS course missing — created users but skipped enrollment');
-        showToast(parts.join(' · '), res.errorCount ? 'warning' : 'success');
-        renderAdminDashboard();
-      } else {
-        showToast(res?.error || 'Bulk create failed', 'error');
+      const startRes = await bulkCreateStudentsFromParent();
+      if (!startRes?.success && startRes?.state?.state !== 'running') {
+        showToast(startRes?.error || 'Could not start bulk-create', 'error');
+        btn.disabled = false;
+        btn.textContent = orig;
+        return;
       }
+      showToast('Bulk-create started in background', 'info');
+
+      // Poll every 3s until done/error.
+      const tick = async () => {
+        const s = await getBulkCreateStatus();
+        if (!s || s.state === 'running') {
+          const scanned = s?.totalScanned ?? 0;
+          const total = s?.parentTotal != null ? `/${s.parentTotal}` : '';
+          btn.textContent = `Running… ${scanned}${total}`;
+          setTimeout(tick, 3000);
+          return;
+        }
+        if (s.state === 'done') {
+          const parts = [
+            `Created ${s.created}`,
+            `Already existed ${s.alreadyExisted}`,
+            `Enrolled ${s.enrolled}`,
+            `Scanned ${s.totalScanned}`,
+          ];
+          if (s.parentTotal != null) parts.push(`Parent total ${s.parentTotal}`);
+          if (s.defaultCourseMissing) parts.push('⚠️ GATE CS missing — users created, no enrollment');
+          showToast(parts.join(' · '), s.errorCount ? 'warning' : 'success');
+          renderAdminDashboard();
+        } else if (s.state === 'error') {
+          showToast(s.lastError || 'Bulk-create failed', 'error');
+          btn.disabled = false;
+          btn.textContent = orig;
+        } else {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      };
+      setTimeout(tick, 1500);
+      return;       // keep button disabled until polling resolves
     } catch (err) {
       showToast(err.message || 'Bulk create failed', 'error');
     } finally {
-      btn.disabled = false;
-      btn.textContent = orig;
+      // No-op for the polling path; the catch above only fires on the
+      // initial start call. The poll handles button state itself.
     }
   });
 

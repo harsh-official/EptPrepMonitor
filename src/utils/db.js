@@ -214,20 +214,30 @@ export async function getAllStudents(searchQuery = '') {
 // The backend forwards the admin's parent JWT to
 // api.exampreptool.com/api/search/students and upserts a User per parentId,
 // then enrolls each into the default course (GATE CS). Idempotent.
+// Kick off the bulk-create background job. Returns immediately; poll
+// getBulkCreateStatus() to learn progress / completion.
 export async function bulkCreateStudentsFromParent() {
   if (!_isAdmin()) return { success: false, error: 'Forbidden' };
   try {
-    // Forward role hint so middleware definitely recognises admin even on
-    // the first ever request (when the User row hasn't been provisioned yet).
     const session = JSON.parse(localStorage.getItem('ept_session') || '{}');
     const headers = { 'X-EPT-Role': 'admin' };
     if (session.name) headers['X-EPT-Name'] = session.name;
     const result = await api.post('/students/bulk-create-from-parent', {}, { headers });
-    _invalidate('/students');
-    _invalidate('/enrollments');
     return result;
   } catch (err) {
     return { success: false, error: err.message };
+  }
+}
+
+export async function getBulkCreateStatus() {
+  if (!_isAdmin()) return { state: 'idle' };
+  try {
+    const session = JSON.parse(localStorage.getItem('ept_session') || '{}');
+    const headers = { 'X-EPT-Role': 'admin' };
+    if (session.name) headers['X-EPT-Name'] = session.name;
+    return await api.get('/students/bulk-create-status', { headers });
+  } catch (err) {
+    return { state: 'error', lastError: err.message };
   }
 }
 

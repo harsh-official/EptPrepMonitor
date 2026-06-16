@@ -191,42 +191,94 @@ router.get('/:id', requireRole('admin'), async (req, res) => {
   });
 });
 
-// Single-flight gate so concurrent admin clicks don't race against
-// each other (both still safe due to DB unique indexes, but wasteful).
-let bulkCreateInFlight = false;
+// Background job state for bulk-create. Reset on process restart.
+// Synchronous endpoint timed out at Nginx (60s) for 17k+ users, so the work
+// runs in the background and the admin polls /bulk-create-status.
+let bulkJob = {
+  state: 'idle',          // idle | running | done | error
+  startedAt: null,
+  finishedAt: null,
+  created: 0,
+  alreadyExisted: 0,
+  enrolled: 0,
+  totalScanned: 0,
+  parentTotal: null,
+  defaultCourseMissing: false,
+  errors: [],
+  lastError: null,
+};
+
+router.get('/bulk-create-status', requireRole('admin'), (_req, res) => {
+  res.json({
+    state:                bulkJob.state,
+    startedAt:            bulkJob.startedAt,
+    finishedAt:           bulkJob.finishedAt,
+    created:              bulkJob.created,
+    alreadyExisted:       bulkJob.alreadyExisted,
+    enrolled:             bulkJob.enrolled,
+    totalScanned:         bulkJob.totalScanned,
+    parentTotal:          bulkJob.parentTotal,
+    defaultCourseMissing: bulkJob.defaultCourseMissing,
+    errorCount:           bulkJob.errors.length,
+    errors:               bulkJob.errors.slice(0, 20),
+    lastError:            bulkJob.lastError,
+  });
+});
 
 // POST /api/students/bulk-create-from-parent  (admin only)
-// Paginates exampreptool.com/api/search/students using the admin's
-// parent JWT (passed through from the incoming Authorization header), upserts
-// a local User per parent studentId._id, and enrolls each in the default
-// course (case-insensitive "GATE CS"). Idempotent on parentId.
+// Kicks off a background job that paginates exampreptool.com/api/search/students
+// using the admin's parent JWT, upserts a local User per parent studentId._id,
+// and enrolls each in the default course (case-insensitive "GATE CS").
+// Idempotent on parentId. Returns immediately; poll /bulk-create-status.
 router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) => {
-  const PARENT_BASE = process.env.PARENT_API_URL || 'https://exampreptool.com';
-  const DEFAULT_COURSE_NAME = 'GATE CS';
-  const PAGE_SIZE = 100;
-  const MAX_PAGES = 1000;          // safety cap (≈100k records)
-  const PAGE_DELAY_MS = 200;
-
   const incomingAuth = req.headers.authorization;
   if (!incomingAuth?.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Missing admin Bearer token' });
   }
-  if (bulkCreateInFlight) {
-    return res.status(409).json({ error: 'A bulk-create is already running. Wait for it to finish before retrying.' });
+  if (bulkJob.state === 'running') {
+    return res.status(409).json({ error: 'A bulk-create is already running.', state: bulkJob });
   }
-  bulkCreateInFlight = true;
+
+  // Reset job state.
+  bulkJob = {
+    state: 'running',
+    startedAt: new Date(),
+    finishedAt: null,
+    created: 0,
+    alreadyExisted: 0,
+    enrolled: 0,
+    totalScanned: 0,
+    parentTotal: null,
+    defaultCourseMissing: false,
+    errors: [],
+    lastError: null,
+  };
+
+  // Respond immediately so Nginx doesn't time out the HTTP request.
+  res.status(202).json({ success: true, state: 'running', startedAt: bulkJob.startedAt });
+
+  // Run the actual work in the background. setImmediate ensures the response
+  // has been flushed before we start hammering the parent API.
+  setImmediate(() => runBulkCreate(incomingAuth).catch(err => {
+    console.error('bulk-create background failed:', err);
+    bulkJob.state = 'error';
+    bulkJob.finishedAt = new Date();
+    bulkJob.lastError = err.message;
+  }));
+});
+
+async function runBulkCreate(incomingAuth) {
+  const PARENT_BASE = process.env.PARENT_API_URL || 'https://exampreptool.com';
+  const DEFAULT_COURSE_NAME = 'GATE CS';
+  const PAGE_SIZE = 100;
+  const MAX_PAGES = 1000;
+  const PAGE_DELAY_MS = 50;
 
   const defaultCourse = await Course.findOne({
     name: { $regex: `^${DEFAULT_COURSE_NAME}$`, $options: 'i' },
   }).select('_id').lean();
   const enrollDefault = !!defaultCourse;
-
-  let created = 0;
-  let alreadyExisted = 0;
-  let enrolled = 0;
-  let totalScanned = 0;
-  let totalCount = null;
-  const errors = [];
+  bulkJob.defaultCourseMissing = !enrollDefault;
 
   function nameFor(s) {
     const u = s.studentId || {};
@@ -248,24 +300,26 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
       });
       if (!r.ok) {
         const text = await r.text().catch(() => '');
-        return res.status(502).json({
-          error: `Parent API returned ${r.status} on page ${page}`,
-          parentBody: text.slice(0, 400),
-          parentUrl: url,
-        });
+        bulkJob.lastError = `Parent API returned ${r.status} on page ${page}: ${text.slice(0, 200)}`;
+        bulkJob.state = 'error';
+        bulkJob.finishedAt = new Date();
+        return;
       }
       const body = await r.json();
       if (!body.success) {
-        return res.status(502).json({ error: `Parent API rejected: ${body.message || 'unknown'}` });
+        bulkJob.lastError = `Parent API rejected: ${body.message || 'unknown'}`;
+        bulkJob.state = 'error';
+        bulkJob.finishedAt = new Date();
+        return;
       }
-      if (totalCount === null && body.extraData?.totalCount != null) {
-        totalCount = body.extraData.totalCount;
+      if (bulkJob.parentTotal === null && body.extraData?.totalCount != null) {
+        bulkJob.parentTotal = body.extraData.totalCount;
       }
       const records = Array.isArray(body.data) ? body.data : [];
       if (records.length === 0) break;
 
       for (const record of records) {
-        totalScanned++;
+        bulkJob.totalScanned++;
         const su = record.studentId;
         if (!su || !su._id) continue;
         if (su.deleted === 'yes') continue;
@@ -275,10 +329,6 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
         const name  = nameFor(record);
 
         try {
-          // ─── User upsert — atomic on the unique parentId index ───────
-          // The DB-level unique index on parentId serialises concurrent
-          // attempts. If a row already has this parentId, $setOnInsert is
-          // ignored and we get the existing doc back. No duplicate users.
           let user;
           let wasCreated = false;
           try {
@@ -290,14 +340,8 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
             );
             wasCreated = !before;
           } catch (err) {
-            // Possible E11000 paths:
-            //  (a) parentId race — the other request just inserted; refetch.
-            //  (b) email collision — a different parentId already owns this
-            //      email. Attach our parentId to that row instead of creating
-            //      a sibling. Last writer wins on the parentId field, which
-            //      is acceptable since email is the human identifier.
             if (err?.code !== 11000) {
-              errors.push({ parentId, message: err.message });
+              bulkJob.errors.push({ parentId, message: err.message });
               continue;
             }
             const byParent = await User.findOne({ parentId }).select('_id').lean();
@@ -310,23 +354,18 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
                 { new: true },
               );
               if (!user) {
-                errors.push({ parentId, message: 'E11000 but no matching parentId or email row found' });
+                bulkJob.errors.push({ parentId, message: 'E11000 but no matching parentId or email row found' });
                 continue;
               }
             }
-            // Treat as "already existed" — we did not add a new identity.
             wasCreated = false;
           }
 
-          if (wasCreated) created++; else alreadyExisted++;
+          if (wasCreated) bulkJob.created++; else bulkJob.alreadyExisted++;
 
-          // ─── Enrollment upsert — atomic on a (studentId, courseId) compound ──
-          // No compound unique index exists, so we use updateOne with upsert.
-          // findOneAndUpdate guarantees at most one row even on parallel runs,
-          // because the upsert's match clause prevents a second insert.
           if (enrollDefault) {
             const now = new Date();
-            const r = await Enrollment.updateOne(
+            const upd = await Enrollment.updateOne(
               { studentId: user._id, courseId: defaultCourse._id },
               { $setOnInsert: {
                   studentId:   user._id,
@@ -338,37 +377,25 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
               } },
               { upsert: true },
             );
-            if (r.upsertedCount > 0) enrolled++;
+            if (upd.upsertedCount > 0) bulkJob.enrolled++;
           }
         } catch (err) {
-          errors.push({ parentId, message: err.message });
+          bulkJob.errors.push({ parentId, message: err.message });
         }
       }
 
-      // If we got fewer than a full page, we're done.
       if (records.length < PAGE_SIZE) break;
-      // Honest pause between pages.
       await new Promise(r => setTimeout(r, PAGE_DELAY_MS));
     }
 
-    res.json({
-      success: true,
-      created,
-      alreadyExisted,
-      enrolled,
-      totalScanned,
-      parentTotal: totalCount,
-      defaultCourse: enrollDefault ? DEFAULT_COURSE_NAME : null,
-      defaultCourseMissing: !enrollDefault,
-      errorCount: errors.length,
-      errors: errors.slice(0, 20),    // truncate
-    });
+    bulkJob.state = 'done';
+    bulkJob.finishedAt = new Date();
   } catch (err) {
-    console.error('bulk-create failed:', err);
-    res.status(500).json({ error: 'Bulk create failed', message: err.message });
-  } finally {
-    bulkCreateInFlight = false;
+    console.error('bulk-create background failed:', err);
+    bulkJob.state = 'error';
+    bulkJob.finishedAt = new Date();
+    bulkJob.lastError = err.message;
   }
-});
+}
 
 export default router;
