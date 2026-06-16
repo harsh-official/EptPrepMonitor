@@ -9,7 +9,7 @@ import courseSubjectRoutes from './routes/courseSubjects.js';
 import studyPlanRoutes  from './routes/studyPlans.js';
 import courseRoutes     from './routes/courses.js';
 import enrollmentRoutes from './routes/enrollments.js';
-import studentRoutes    from './routes/students.js';
+import studentRoutes, { bulkCreateStatus } from './routes/students.js';
 import userRoutes       from './routes/users.js';
 import { protect }      from './middleware/auth.js';
 
@@ -39,6 +39,10 @@ app.get('/api/me', protect, (req, res) => {
     },
   });
 });
+
+// Bulk-create progress poll — mounted BEFORE protected /api/students so it
+// bypasses the Mongo-touching auth middleware. In-memory read only.
+app.get('/api/students/bulk-create-status', bulkCreateStatus);
 
 app.use('/api/subjects',    subjectRoutes);
 app.use('/api/course-subjects', courseSubjectRoutes);

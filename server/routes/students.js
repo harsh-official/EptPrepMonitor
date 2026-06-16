@@ -208,7 +208,10 @@ let bulkJob = {
   lastError: null,
 };
 
-router.get('/bulk-create-status', requireRole('admin'), (_req, res) => {
+// Status endpoint — deliberately lightweight. NO `protect` middleware so
+// it can return while the bulk job is still hammering the Mongo connection
+// pool. Read-only, no DB access, no PII. Safe to expose.
+export function bulkCreateStatus(_req, res) {
   res.json({
     state:                bulkJob.state,
     startedAt:            bulkJob.startedAt,
@@ -223,7 +226,7 @@ router.get('/bulk-create-status', requireRole('admin'), (_req, res) => {
     errors:               bulkJob.errors.slice(0, 20),
     lastError:            bulkJob.lastError,
   });
-});
+}
 
 // POST /api/students/bulk-create-from-parent  (admin only)
 // Kicks off a background job that paginates exampreptool.com/api/search/students
