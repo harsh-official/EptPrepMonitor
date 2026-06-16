@@ -238,9 +238,21 @@ router.post('/bulk-create-from-parent', requireRole('admin'), async (req, res) =
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const url = `${PARENT_BASE}/api/search/students?page=${page}&limit=${PAGE_SIZE}`;
-      const r = await fetch(url, { headers: { Authorization: incomingAuth } });
+      const r = await fetch(url, {
+        redirect: 'follow',
+        headers: {
+          Authorization: incomingAuth,
+          Accept: 'application/json',
+          'User-Agent': 'EptMentorshipModule/1.0',
+        },
+      });
       if (!r.ok) {
-        return res.status(502).json({ error: `Parent API returned ${r.status} on page ${page}` });
+        const text = await r.text().catch(() => '');
+        return res.status(502).json({
+          error: `Parent API returned ${r.status} on page ${page}`,
+          parentBody: text.slice(0, 400),
+          parentUrl: url,
+        });
       }
       const body = await r.json();
       if (!body.success) {

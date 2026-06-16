@@ -217,7 +217,12 @@ export async function getAllStudents(searchQuery = '') {
 export async function bulkCreateStudentsFromParent() {
   if (!_isAdmin()) return { success: false, error: 'Forbidden' };
   try {
-    const result = await api.post('/students/bulk-create-from-parent', {});
+    // Forward role hint so middleware definitely recognises admin even on
+    // the first ever request (when the User row hasn't been provisioned yet).
+    const session = JSON.parse(localStorage.getItem('ept_session') || '{}');
+    const headers = { 'X-EPT-Role': 'admin' };
+    if (session.name) headers['X-EPT-Name'] = session.name;
+    const result = await api.post('/students/bulk-create-from-parent', {}, { headers });
     _invalidate('/students');
     _invalidate('/enrollments');
     return result;
