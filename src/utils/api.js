@@ -1,5 +1,6 @@
 // Lightweight fetch wrapper — replaces Firebase SDK for all server calls.
-const BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || '/api';
+const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+const BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || `${baseUrl}api`;
 
 function getToken() { return localStorage.getItem('ept_token'); }
 

@@ -12,11 +12,12 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
-    // Proxy /api calls to Express during development
+    // Proxy /mentor/api calls to Express during development
     proxy: {
-      '/api': {
+      '/mentor/api': {
         target: 'http://localhost:5001',
         changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/mentor/, ''),
       }
     }
   }

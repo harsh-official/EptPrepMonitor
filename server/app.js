@@ -19,6 +19,15 @@ app.use(compression());      // gzip responses — large JSON arrays compress 5-
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || '*', credentials: true }));
 app.use(express.json());
 
+// Strip /mentor prefix — the frontend lives at /mentor/ on the parent domain,
+// so requests arrive as /mentor/api/*. Rewrite to /api/* for our routes.
+app.use((req, _res, next) => {
+  if (req.url.startsWith('/mentor/')) {
+    req.url = req.url.slice('/mentor'.length);
+  }
+  next();
+});
+
 // /api/me — returns the local User row resolved from the parent JWT.
 // Used by the frontend on boot to hydrate session.
 app.get('/api/me', protect, (req, res) => {
