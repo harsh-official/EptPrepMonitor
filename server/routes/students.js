@@ -283,11 +283,17 @@ async function runBulkCreate(incomingAuth) {
   const MAX_PAGES = 1000;
   const PAGE_DELAY_MS = 50;
 
-  const defaultCourse = await Course.findOne({
+  let defaultCourse = await Course.findOne({
     name: { $regex: `^${DEFAULT_COURSE_NAME}$`, $options: 'i' },
   }).select('_id').lean();
-  const enrollDefault = !!defaultCourse;
-  bulkJob.defaultCourseMissing = !enrollDefault;
+
+  // Auto-create the default course if it doesn't exist yet.
+  if (!defaultCourse) {
+    const created = await Course.create({ name: DEFAULT_COURSE_NAME });
+    defaultCourse = { _id: created._id };
+    console.log(`[bulk-create] Auto-created default course "${DEFAULT_COURSE_NAME}"`);
+  }
+  bulkJob.defaultCourseMissing = false;
 
   function nameFor(s) {
     const u = s.studentId || {};
@@ -372,22 +378,20 @@ async function runBulkCreate(incomingAuth) {
 
           if (wasCreated) bulkJob.created++; else bulkJob.alreadyExisted++;
 
-          if (enrollDefault) {
-            const now = new Date();
-            const upd = await Enrollment.updateOne(
-              { studentId: user._id, courseId: defaultCourse._id },
-              { $setOnInsert: {
-                  studentId:   user._id,
-                  courseId:    defaultCourse._id,
-                  status:      'approved',
-                  requestedAt: now,
-                  resolvedAt:  now,
-                  resolvedBy:  user._id,
-              } },
-              { upsert: true },
-            );
-            if (upd.upsertedCount > 0) bulkJob.enrolled++;
-          }
+          const now = new Date();
+          const upd = await Enrollment.updateOne(
+            { studentId: user._id, courseId: defaultCourse._id },
+            { $setOnInsert: {
+                studentId:   user._id,
+                courseId:    defaultCourse._id,
+                status:      'approved',
+                requestedAt: now,
+                resolvedAt:  now,
+                resolvedBy:  user._id,
+            } },
+            { upsert: true },
+          );
+          if (upd.upsertedCount > 0) bulkJob.enrolled++;
         } catch (err) {
           bulkJob.errors.push({ parentId, message: err.message });
         }

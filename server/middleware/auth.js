@@ -55,7 +55,7 @@ export async function protect(req, res, next) {
   let user = await User.findOne({ parentId });
   if (!user) {
     const email = claims.email || `${parentId}@parent.local`;
-    const name  = req.headers['x-ept-name'] || claims.email || 'User';
+    const name  = req.headers['x-ept-name'] || claims.name || (claims.email ? claims.email.split('@')[0] : '') || 'User';
     try {
       user = await User.create({ parentId, email, name, role });
     } catch (err) {
@@ -70,11 +70,19 @@ export async function protect(req, res, next) {
         return res.status(500).json({ error: 'Auth provisioning failed' });
       }
     }
-  } else if (role === 'admin' && user.role !== 'admin') {
-    // Promote to admin if the parent JWT now says superAdmin.
-    // Never demote — faculty/student role is managed locally.
-    user.role = 'admin';
-    await user.save();
+  } else {
+    // Fix existing users whose name was stored as their email address.
+    const betterName = req.headers['x-ept-name'] || claims.name;
+    if (betterName && user.name && user.name.includes('@')) {
+      user.name = betterName;
+      await user.save();
+    }
+    if (role === 'admin' && user.role !== 'admin') {
+      // Promote to admin if the parent JWT now says superAdmin.
+      // Never demote — faculty/student role is managed locally.
+      user.role = 'admin';
+      await user.save();
+    }
   }
 
   // Auto-enroll students in the default course (GATE CS) once per cache cycle.

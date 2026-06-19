@@ -96,6 +96,10 @@
   /* --- Sidebar --- */
   --sidebar-width: 260px;
   --sidebar-collapsed: 72px;
+
+  /* --- Slider Thumb (dark: white, light: black) --- */
+  --slider-thumb: #ffffff;
+  --slider-thumb-border: rgba(255, 255, 255, 0.3);
 }
 
 /* --- Light Theme Override --- */
@@ -125,6 +129,8 @@
   --inverse-on-surface: #f1f0f7;
   --shadow-ambient: 0 8px 40px -10px rgba(0, 0, 0, 0.08);
   --shadow-elevated: 0 16px 60px -10px rgba(0, 0, 0, 0.12);
+  --slider-thumb: #1a1c2e;
+  --slider-thumb-border: rgba(0, 0, 0, 0.2);
 }
 
 /* ============================================================
@@ -1999,9 +2005,9 @@ ul, ol { list-style: none; }
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--primary-container);
+  background: var(--slider-thumb);
   cursor: pointer;
-  border: 2px solid var(--primary);
+  border: 2px solid var(--slider-thumb-border);
   margin-top: -7px;
   transition: transform var(--transition-fast);
 }
@@ -2014,9 +2020,9 @@ ul, ol { list-style: none; }
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--primary-container);
+  background: var(--slider-thumb);
   cursor: pointer;
-  border: 2px solid var(--primary);
+  border: 2px solid var(--slider-thumb-border);
 }
 
 .activity-points {
