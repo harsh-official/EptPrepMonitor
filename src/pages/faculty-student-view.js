@@ -9,7 +9,15 @@ export async function renderFacultyStudentView(params) {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
   const studentId = params?.studentId || 's1';
-  const { student, subjects, plans } = await getStudentDetail(studentId);
+  let student, subjects, plans;
+  try {
+    ({ student, subjects, plans } = await getStudentDetail(studentId));
+  } catch (err) {
+    console.error('Failed to load student:', err);
+    app.innerHTML = `<div class="app-layout">${renderSidebar('faculty-dashboard')}<main class="main-content"><div style="margin-bottom:var(--space-lg)"><a href="#/admin" style="font:var(--font-label-lg);color:var(--on-surface-variant);display:inline-flex;align-items:center;gap:6px">&larr; Back to Dashboard</a></div><div class="card" style="padding:var(--space-xl);text-align:center;"><h2 style="color:var(--danger);margin-bottom:var(--space-md);">Student Not Found</h2><p style="color:var(--on-surface-variant);">Could not load student data. The student may have been removed.</p></div></main></div>`;
+    initSidebarEvents();
+    return;
+  }
   const progress = calculateOverallProgress(subjects);
   const { completed, total } = countCompletedSubjects(subjects);
   const weekly = generateWeeklyData();

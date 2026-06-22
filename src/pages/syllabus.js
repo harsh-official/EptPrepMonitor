@@ -11,11 +11,18 @@ export async function renderSyllabus() {
   const app = document.getElementById('app');
   const user = getCurrentUserData();
 
-  // Load enrolled courses
-  const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
-  if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+  let approvedCourses;
+  try {
+    // Load enrolled courses
+    approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
+    if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
+    subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
+  } catch (err) {
+    console.error('Syllabus load error:', err);
+    showToast('Failed to load syllabus data. Please refresh.', 'error');
+    return;
+  }
   const canManageSubjects = user?.role === 'admin';
   const overallProgress = calculateOverallProgress(subjects);
   const totalPoints = subjects.reduce((s, sub) => s + getSubjectTotalPoints(sub), 0);
@@ -168,6 +175,23 @@ function recalculatePoints(sIdx) {
     const fill = card.querySelector('.subject-card-progress .progress-bar-fill');
     fill.style.width = progress + '%';
     fill.className = `progress-bar-fill ${progressClass}`;
+  }
+
+  // Update overall progress bar at the top
+  const overallProgress = calculateOverallProgress(subjects);
+  const overallTotal = subjects.reduce((s, sub) => s + getSubjectTotalPoints(sub), 0);
+  const overallMax = subjects.reduce((s, sub) => s + getSubjectMaxPoints(sub), 0);
+  const overallFill = document.querySelector('.main-content > .card .progress-bar-fill');
+  if (overallFill) {
+    overallFill.style.width = (Number(overallProgress) || 0) + '%';
+  }
+  const overallSubtitle = document.querySelector('.main-content > .card .card-subtitle');
+  if (overallSubtitle && overallSubtitle.textContent.includes('points completed')) {
+    overallSubtitle.textContent = `${overallTotal}/${overallMax} points completed`;
+  }
+  const overallPercent = document.querySelector('.main-content > .card span[style]');
+  if (overallPercent && overallPercent.textContent.includes('%')) {
+    overallPercent.textContent = (Number(overallProgress) || 0) + '%';
   }
 }
 

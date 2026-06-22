@@ -25,9 +25,15 @@ export async function renderAdminDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
   // Parallel fetches — all 3 independent calls at once (single HTTP each)
-  [courses, allStudents, allSubjects] = await Promise.all([
-    getCourses(), getGlobalRankings(), getAllCourseSubjectTemplates()
-  ]);
+  try {
+    [courses, allStudents, allSubjects] = await Promise.all([
+      getCourses(), getGlobalRankings(), getAllCourseSubjectTemplates()
+    ]);
+  } catch (err) {
+    console.error('Admin dashboard load error:', err);
+    showToast('Failed to load dashboard data. Please refresh.', 'error');
+    return;
+  }
 
   const totalStudents = allStudents.length;
   const totalSubjects = allSubjects.length;
@@ -254,6 +260,7 @@ function initAdminEvents() {
 
       // Poll every 3s until done/error.
       const tick = async () => {
+        if (!document.body.contains(btn)) return; // navigated away
         const s = await getBulkCreateStatus();
         if (!s || s.state === 'running') {
           const scanned = s?.totalScanned ?? 0;

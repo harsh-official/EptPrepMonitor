@@ -315,9 +315,14 @@ function initSharedEvents() {
   document.getElementById('save-settings-btn')?.addEventListener('click', async () => {
     const user = getCurrentUserData();
     if (!user) return;
-    if (isAdmin()) await saveAdminSettings(user);
-    else await saveStudentSettings(user);
-    showToast('Settings saved successfully!', 'success');
+    try {
+      if (isAdmin()) await saveAdminSettings(user);
+      else await saveStudentSettings(user);
+      showToast('Settings saved successfully!', 'success');
+    } catch (err) {
+      console.error('Save settings error:', err);
+      showToast('Could not save settings. Please try again.', 'error');
+    }
   });
 }
 
@@ -336,12 +341,19 @@ function initStudentEvents() {
       const user = getCurrentUserData();
       btn.disabled = true;
       btn.textContent = 'Enrolling…';
-      const res = await requestEnrollment(user?.id || '', courseId);
-      if (res?.success) {
-        showToast('Enrolled!', 'success');
-        renderSettings();
-      } else {
-        showToast(res?.error || 'Could not enroll', 'error');
+      try {
+        const res = await requestEnrollment(user?.id || '', courseId);
+        if (res?.success) {
+          showToast('Enrolled!', 'success');
+          renderSettings();
+        } else {
+          showToast(res?.error || 'Could not enroll', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Enroll';
+        }
+      } catch (err) {
+        console.error('Enrollment error:', err);
+        showToast('Enrollment failed. Please try again.', 'error');
         btn.disabled = false;
         btn.textContent = 'Enroll';
       }
@@ -389,7 +401,6 @@ async function saveAdminSettings(user) {
     ...(user.settings || {}),
     theme: document.getElementById('theme-toggle')?.checked ? 'dark' : 'light',
     adminDigest: document.getElementById('admin-digest-toggle')?.checked ?? true,
-    enrollmentAlert: document.getElementById('enrollment-alert-toggle')?.checked ?? true,
     errorReports: document.getElementById('error-reports-toggle')?.checked ?? true,
   };
   await updateUserProfile(user.id, updatedProfile);

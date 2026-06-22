@@ -25,9 +25,16 @@ export async function renderGlobalDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
 
-  [allRankings, courses, allSubjects] = await Promise.all([
-    getGlobalRankings(), getCourses(), getAllCourseSubjectTemplates()
-  ]);
+  try {
+    [allRankings, courses, allSubjects] = await Promise.all([
+      getGlobalRankings(), getCourses(), getAllCourseSubjectTemplates()
+    ]);
+  } catch (err) {
+    console.error('Global dashboard load error:', err);
+    app.innerHTML = `<div class="app-layout">${renderSidebar('global-dashboard')}<main class="main-content"><div class="page-header"><h1 class="page-title">Global Rankings</h1></div><div class="card" style="padding:var(--space-xl);text-align:center;color:var(--danger);">Failed to load rankings data. Please refresh the page.</div></main></div>`;
+    initSidebarEvents();
+    return;
+  }
 
   if (!selectedSubjectId && allSubjects.length > 0) selectedSubjectId = allSubjects[0].id;
 

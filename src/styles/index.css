@@ -166,10 +166,20 @@ button {
   outline: none;
 }
 
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 input, select, textarea {
   font-family: var(--font-family);
   outline: none;
   border: none;
+}
+
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 ul, ol { list-style: none; }
@@ -413,6 +423,12 @@ ul, ol { list-style: none; }
   height: 36px;
   padding: 0;
   border-radius: var(--radius-md);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .btn-google {
@@ -709,7 +725,6 @@ ul, ol { list-style: none; }
   border-collapse: separate;
   border-spacing: 0 var(--space-xs);
   table-layout: auto;
-  word-break: break-word;
 }
 
 .data-table th {
@@ -719,15 +734,18 @@ ul, ol { list-style: none; }
   letter-spacing: 0.05em;
   text-align: left;
   padding: var(--space-md) var(--space-md);
+  white-space: nowrap;
 }
 
 .data-table td {
   padding: var(--space-md) var(--space-md);
   background: var(--surface-container-low);
   font: var(--font-body-md);
+  white-space: nowrap;
 }
 
 .data-table tr td:first-child {
+  white-space: normal;
   border-radius: var(--radius-md) 0 0 var(--radius-md);
 }
 
@@ -1254,8 +1272,11 @@ ul, ol { list-style: none; }
 .h-progress-label {
   font: var(--font-label-lg);
   color: var(--on-surface);
-  width: 80px;
+  width: 100px;
   flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .h-progress-bar {
@@ -1813,6 +1834,7 @@ ul, ol { list-style: none; }
 
 .toast.success { border-left: 3px solid var(--success); }
 .toast.error { border-left: 3px solid var(--danger); }
+.toast.warning { border-left: 3px solid var(--warning); }
 .toast.info { border-left: 3px solid var(--info); }
 
 @keyframes slideInRight {
@@ -2200,16 +2222,7 @@ ul, ol { list-style: none; }
   min-width: 0;
 }
 
-/* --- Badge Variants --- */
-.badge-warning {
-  background: rgba(251, 191, 36, 0.15);
-  color: #fbbf24;
-}
-
-.badge-danger {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--danger);
-}
+/* --- Badge Variants (defined in main badge section above) --- */
 
 .course-request-list {
   display: flex;
@@ -2270,6 +2283,10 @@ ul, ol { list-style: none; }
   .sidebar-brand-text,
   .sidebar-user-info,
   .nav-label { display: none; }
+  .sidebar-nav-item { justify-content: center; padding: 10px; }
+  .sidebar-nav-item .nav-icon { margin: 0; }
+  .sidebar-profile { justify-content: center; }
+  .sidebar-brand { justify-content: center; }
   .main-content { margin-left: var(--sidebar-collapsed); padding: var(--space-md); max-width: calc(100vw - var(--sidebar-collapsed)); }
   .stat-cards { grid-template-columns: repeat(2, 1fr); }
   .login-hero { display: none; }
@@ -2278,4 +2295,23 @@ ul, ol { list-style: none; }
   .activity-label { width: 100px; }
   .activity-slider { max-width: 140px; }
   .table-controls { flex-direction: column; align-items: flex-start; }
+  .page-header { flex-direction: column; align-items: flex-start; }
+  .settings-row { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
+  .settings-control { align-self: flex-end; }
+  .student-info-header { flex-direction: column; text-align: center; }
+  .student-info-stats { justify-content: center; }
+  .faculty-actions { flex-wrap: wrap; }
+  .h-progress-label { width: 70px; }
+}
+
+@media (max-width: 480px) {
+  .stat-cards { grid-template-columns: 1fr; }
+  .two-columns { gap: var(--space-md); }
+  .welcome-banner { padding: var(--space-lg); }
+  .welcome-text { font: var(--font-title-lg); }
+  .toast { max-width: calc(100vw - 48px); }
+  .modal { width: 95%; padding: var(--space-md); }
+  .calendar-day { font: var(--font-label-sm); }
+  .tabs { overflow-x: auto; }
+  .tab { white-space: nowrap; padding: 8px 14px; }
 }

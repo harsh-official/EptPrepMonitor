@@ -10,15 +10,21 @@ export async function renderStats() {
   const app = document.getElementById('app');
   const user = getCurrentUserData();
 
-  // Load enrolled courses
-  const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
-  if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+  let approvedCourses, subjects, students;
+  try {
+    // Load enrolled courses
+    approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
+    if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  // Parallel fetches: subjects + course-scoped rankings + first subject ranking
-  const [subjects, students] = await Promise.all([
-    getUserSubjects(user?.id || 'demo', selectedCourseId),
-    selectedCourseId ? getGlobalRankings(selectedCourseId) : Promise.resolve([]),
-  ]);
+    // Parallel fetches: subjects + course-scoped rankings + first subject ranking
+    [subjects, students] = await Promise.all([
+      getUserSubjects(user?.id || 'demo', selectedCourseId),
+      selectedCourseId ? getGlobalRankings(selectedCourseId) : Promise.resolve([]),
+    ]);
+  } catch (err) {
+    console.error('Stats page load error:', err);
+    return;
+  }
   const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
   const streak = Number(user?.streak?.current) || 0;
   const longestStreak = Number(user?.streak?.longest) || 0;
@@ -93,7 +99,7 @@ export async function renderStats() {
           </div>
           <div class="stat-card">
             <div class="stat-card-icon">\uD83C\uDFC6</div>
-            <div class="stat-card-value">#${myRank}</div>
+            <div class="stat-card-value">${myRank > 0 ? '#' + myRank : 'N/A'}</div>
             <div class="stat-card-label">Your Rank</div>
             <div style="font: var(--font-label-sm); color: var(--on-surface-variant); margin-top: 4px;">out of ${students.length} students</div>
           </div>

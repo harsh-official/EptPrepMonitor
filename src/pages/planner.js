@@ -284,16 +284,28 @@ function showAddSessionModal() {
   ]);
 }
 
-function saveSession() {
+async function saveSession() {
   const date = document.getElementById('session-date')?.value;
   const startTime = document.getElementById('session-start')?.value;
   const endTime = document.getElementById('session-end')?.value;
-  const subject = document.getElementById('session-subject')?.value;
-  const topic = document.getElementById('session-topic')?.value;
+  const subject = document.getElementById('session-subject')?.value?.trim();
+  const topic = document.getElementById('session-topic')?.value?.trim();
   const type = document.getElementById('session-type')?.value;
 
+  if (!date) {
+    showToast('Please select a date', 'error');
+    return;
+  }
   if (!subject || !topic) {
     showToast('Please fill in all fields', 'error');
+    return;
+  }
+  if (!startTime || !endTime) {
+    showToast('Please set start and end times', 'error');
+    return;
+  }
+  if (startTime >= endTime) {
+    showToast('End time must be after start time', 'error');
     return;
   }
 
@@ -302,8 +314,15 @@ function saveSession() {
     date, startTime, endTime, subject, topic, type, completed: false
   };
 
-  allPlans.push(newPlan);
-  showToast('Study session added!', 'success');
-  updateCalendar();
-  updateDayView();
+  try {
+    const user = getCurrentUserData();
+    await saveStudyPlan(user?.id || 'demo', newPlan);
+    allPlans.push(newPlan);
+    showToast('Study session added!', 'success');
+    updateCalendar();
+    updateDayView();
+  } catch (err) {
+    console.error('Save session error:', err);
+    showToast('Could not save session. Please try again.', 'error');
+  }
 }

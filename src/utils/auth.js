@@ -54,7 +54,8 @@ export async function initAuth() {
   if (!api.hasToken()) return null;
 
   // Role hint helps the backend on first-ever request (when we auto-provision).
-  const session = JSON.parse(localStorage.getItem(SESSION_KEY) || '{}');
+  let session = {};
+  try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || '{}'); } catch { /* corrupted session data */ }
   const extraHeaders = {};
   if (session.role === 'admin') extraHeaders['X-EPT-Role'] = 'admin';
   if (session.name)             extraHeaders['X-EPT-Name'] = session.name;

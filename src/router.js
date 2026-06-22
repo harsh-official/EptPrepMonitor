@@ -15,7 +15,7 @@ class Router {
     window.location.hash = path;
   }
 
-  handleRoute() {
+  async handleRoute() {
     const hash = window.location.hash.slice(1) || '/home';
     const route = Object.keys(this.routes).find(r => {
       if (r.includes(':')) {
@@ -38,7 +38,11 @@ class Router {
           }
         });
       }
-      this.routes[route](params);
+      try {
+        await this.routes[route](params);
+      } catch (err) {
+        console.error(`Route handler error for ${route}:`, err);
+      }
     } else {
       this.navigate('/home');
     }

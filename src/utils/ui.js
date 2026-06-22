@@ -63,7 +63,10 @@ export function showModal(title, content, actions = []) {
   actions.forEach(action => {
     const btn = overlay.querySelector(`[data-action="${action.id}"]`);
     if (btn && action.handler) {
-      btn.onclick = () => { action.handler(); overlay.remove(); };
+      btn.onclick = async () => {
+        try { await action.handler(); } catch (e) { console.error('Modal action error:', e); }
+        overlay.remove();
+      };
     }
   });
 
@@ -80,6 +83,7 @@ export function formatDate(date) {
 
 // Format time
 export function formatTime(time) {
+  if (!time) return '';
   const [h, m] = time.split(':');
   const hr = parseInt(h);
   const ampm = hr >= 12 ? 'PM' : 'AM';
@@ -96,7 +100,8 @@ export function getGreeting() {
 
 // Generate initials from name
 export function getInitials(name) {
-  return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+  if (!name || !name.trim()) return '?';
+  return name.trim().split(' ').filter(n => n.length > 0).map(n => n[0]).join('').toUpperCase().slice(0, 2);
 }
 
 // Debounce

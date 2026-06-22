@@ -13,23 +13,31 @@ export async function renderHome() {
   const streak = Number(user?.streak?.current) || 0;
   const longestStreak = Number(user?.streak?.longest) || 0;
 
-  // Load enrolled courses
-  const approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
-  if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+  let approvedCourses, subjects, todayPlans;
+  try {
+    // Load enrolled courses
+    approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
+    if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-  // Parallel fetches — subjects + today's plans load at the same time
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [subjects, todayPlans] = await Promise.all([
-    getUserSubjects(user?.id || 'demo', selectedCourseId),
-    getStudyPlans(user?.id || 'demo', todayStr),
-  ]);
+    // Parallel fetches — subjects + today's plans load at the same time
+    const todayStr = new Date().toISOString().split('T')[0];
+    [subjects, todayPlans] = await Promise.all([
+      getUserSubjects(user?.id || 'demo', selectedCourseId),
+      getStudyPlans(user?.id || 'demo', todayStr),
+    ]);
+  } catch (err) {
+    console.error('Home page load error:', err);
+    return;
+  }
   const overallProgress = calculateOverallProgress(subjects);
   const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
   const weeklyData = generateWeeklyData();
   const totalHoursToday = todayPlans.reduce((sum, p) => {
+    if (!p.startTime || !p.endTime) return sum;
     const [sh, sm] = p.startTime.split(':').map(Number);
     const [eh, em] = p.endTime.split(':').map(Number);
-    return sum + (eh + em / 60) - (sh + sm / 60);
+    const hours = (eh + em / 60) - (sh + sm / 60);
+    return sum + (hours > 0 ? hours : 0);
   }, 0);
 
   const studentTotalPoints = subjects.reduce((sum, s) => sum + getSubjectTotalPoints(s), 0);
