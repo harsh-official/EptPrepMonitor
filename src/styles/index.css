@@ -1994,7 +1994,7 @@ ul, ol { list-style: none; }
   flex: 1;
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-sm);
 }
 
 .activity-slider {
@@ -2002,49 +2002,97 @@ ul, ol { list-style: none; }
   max-width: 220px;
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
+  height: 8px;
   border-radius: var(--radius-full);
-  background: var(--surface-container);
+  background: var(--surface-container-highest);
   outline: none;
   cursor: pointer;
+  transition: opacity var(--transition-fast);
+}
+
+.activity-slider:hover {
+  opacity: 0.9;
 }
 
 .activity-slider::-webkit-slider-runnable-track {
-  height: 6px;
+  height: 8px;
   border-radius: var(--radius-full);
-  background: var(--surface-container);
+  background: var(--surface-container-highest);
 }
 
 .activity-slider::-moz-range-track {
-  height: 6px;
+  height: 8px;
   border-radius: var(--radius-full);
-  background: var(--surface-container);
+  background: var(--surface-container-highest);
 }
 
 .activity-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--slider-thumb);
+  background: var(--primary);
   cursor: pointer;
-  border: 2px solid var(--slider-thumb-border);
+  border: 3px solid var(--surface);
   margin-top: -7px;
-  transition: transform var(--transition-fast);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--primary);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .activity-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
+  transform: scale(1.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 2px var(--primary);
+}
+
+.activity-slider:active::-webkit-slider-thumb {
+  transform: scale(1.1);
 }
 
 .activity-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--slider-thumb);
+  background: var(--primary);
   cursor: pointer;
-  border: 2px solid var(--slider-thumb-border);
+  border: 3px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--primary);
+}
+
+.activity-slider::-moz-range-progress {
+  background: var(--primary);
+  height: 8px;
+  border-radius: var(--radius-full);
+}
+
+.activity-stepper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-container-highest);
+  color: var(--on-surface);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(70, 69, 85, 0.12);
+  transition: background var(--transition-fast), transform var(--transition-fast);
+  flex-shrink: 0;
+  user-select: none;
+  line-height: 1;
+  padding: 0;
+}
+
+.activity-stepper:hover {
+  background: var(--primary);
+  color: var(--on-primary);
+  transform: scale(1.1);
+}
+
+.activity-stepper:active {
+  transform: scale(0.95);
 }
 
 .activity-points {

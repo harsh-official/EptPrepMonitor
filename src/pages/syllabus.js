@@ -106,7 +106,9 @@ function renderSubjectCard(sub, idx) {
             <div class="activity-row">
               <div class="activity-label">${escapeHtml(a.label)}</div>
               <div class="activity-slider-wrap">
+                <button class="activity-stepper" data-dir="-1" data-subject="${idx}" data-activity-idx="${aIdx}" title="Decrease">&minus;</button>
                 <input type="range" class="activity-slider" min="0" max="${Number(a.max) || 0}" value="${Number(a.value) || 0}" data-subject="${idx}" data-activity-idx="${aIdx}">
+                <button class="activity-stepper" data-dir="1" data-subject="${idx}" data-activity-idx="${aIdx}" title="Increase">+</button>
                 <span class="activity-points">${Number(a.value) || 0}/${Number(a.max) || 0}</span>
               </div>
             </div>
@@ -118,6 +120,14 @@ function renderSubjectCard(sub, idx) {
   `;
 }
 
+function paintSliderTrack(slider) {
+  const min = Number(slider.min) || 0;
+  const max = Number(slider.max) || 1;
+  const val = Number(slider.value) || 0;
+  const pct = ((val - min) / (max - min)) * 100;
+  slider.style.background = `linear-gradient(to right, var(--primary) ${pct}%, var(--surface-container-highest) ${pct}%)`;
+}
+
 function initSyllabusEvents() {
   // Expand/collapse subject cards
   document.querySelectorAll('.subject-card-header').forEach(header => {
@@ -125,6 +135,9 @@ function initSyllabusEvents() {
       header.closest('.subject-card').classList.toggle('expanded');
     });
   });
+
+  // Paint filled track on all sliders initially
+  document.querySelectorAll('.activity-slider').forEach(s => paintSliderTrack(s));
 
   // Activity slider changes
   document.querySelectorAll('.activity-slider').forEach(slider => {
@@ -138,9 +151,10 @@ function initSyllabusEvents() {
       activity.value = newVal;
 
       // Update the points display next to slider
-      e.target.nextElementSibling.textContent = `${newVal}/${Number(activity.max) || 0}`;
+      const pointsEl = e.target.closest('.activity-slider-wrap').querySelector('.activity-points');
+      if (pointsEl) pointsEl.textContent = `${newVal}/${Number(activity.max) || 0}`;
 
-      // Recalculate and update card UI
+      paintSliderTrack(e.target);
       recalculatePoints(sIdx);
     });
 
@@ -154,6 +168,33 @@ function initSyllabusEvents() {
 
     // Prevent card toggle when clicking slider
     slider.addEventListener('click', (e) => e.stopPropagation());
+  });
+
+  // Stepper buttons (+/-)
+  document.querySelectorAll('.activity-stepper').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sIdx = parseInt(btn.dataset.subject);
+      const aIdx = parseInt(btn.dataset.activityIdx);
+      const dir = parseInt(btn.dataset.dir);
+      const sub = subjects[sIdx];
+      if (!sub || !Array.isArray(sub.activities) || !sub.activities[aIdx]) return;
+      const activity = sub.activities[aIdx];
+      const max = Number(activity.max) || 0;
+      const newVal = Math.max(0, Math.min((Number(activity.value) || 0) + dir, max));
+      activity.value = newVal;
+
+      // Update slider + points display
+      const wrap = btn.closest('.activity-slider-wrap');
+      const slider = wrap?.querySelector('.activity-slider');
+      const pointsEl = wrap?.querySelector('.activity-points');
+      if (slider) { slider.value = newVal; paintSliderTrack(slider); }
+      if (pointsEl) pointsEl.textContent = `${newVal}/${max}`;
+
+      recalculatePoints(sIdx);
+      const user = getCurrentUserData();
+      saveSubject(user?.id || 'demo', sub);
+    });
   });
 
   // Add custom subject
