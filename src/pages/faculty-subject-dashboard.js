@@ -29,6 +29,7 @@ export async function renderFacultySubjectDashboard(params) {
   const subjectMax = getSubjectMaxPoints(subject);
   currentPage = 1;
   currentSort = 'total-desc';
+  searchQuery = '';
 
   const totalStudents = ranked.length;
   const avgPts = totalStudents > 0 ? Math.round(ranked.reduce((s, r) => s + r.subjectTotal, 0) / totalStudents) : 0;

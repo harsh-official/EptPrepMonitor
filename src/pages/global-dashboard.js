@@ -43,6 +43,8 @@ export async function renderGlobalDashboard() {
 
   currentPage = 1;
   currentCourseFilter = '';
+  rankingSearch = '';
+  subjectPage = 1;
 
   app.innerHTML = `<div class="app-layout">
     ${renderSidebar('global-dashboard')}
@@ -339,23 +341,37 @@ function initEvents() {
     await renderSubjectRankings();
   });
 
-  // Subject rankings pagination
-  const subject = allSubjects.find(s => s.id === selectedSubjectId);
-  const activities = subject ? getSubjectActivities(subject) : [];
-  const subjectMax = subject ? getSubjectMaxPoints(subject) : 0;
+  // Subject rankings pagination — dynamically look up current subject
+  // to avoid stale closure when user switches subjects via dropdown.
+  function getSubjectMeta() {
+    const subject = allSubjects.find(s => s.id === selectedSubjectId);
+    return {
+      activities: subject ? getSubjectActivities(subject) : [],
+      subjectMax: subject ? getSubjectMaxPoints(subject) : 0,
+    };
+  }
 
   document.getElementById('subject-page-size')?.addEventListener('change', (e) => {
     subjectPageSize = parseInt(e.target.value);
     subjectPage = 1;
+    const { activities, subjectMax } = getSubjectMeta();
     renderSubjectTable(activities, subjectMax);
   });
 
   document.getElementById('subject-prev-btn')?.addEventListener('click', () => {
-    if (subjectPage > 1) { subjectPage--; renderSubjectTable(activities, subjectMax); }
+    if (subjectPage > 1) {
+      subjectPage--;
+      const { activities, subjectMax } = getSubjectMeta();
+      renderSubjectTable(activities, subjectMax);
+    }
   });
 
   document.getElementById('subject-next-btn')?.addEventListener('click', () => {
     const totalPages = Math.ceil(subjectRanked.length / subjectPageSize);
-    if (subjectPage < totalPages) { subjectPage++; renderSubjectTable(activities, subjectMax); }
+    if (subjectPage < totalPages) {
+      subjectPage++;
+      const { activities, subjectMax } = getSubjectMeta();
+      renderSubjectTable(activities, subjectMax);
+    }
   });
 }
