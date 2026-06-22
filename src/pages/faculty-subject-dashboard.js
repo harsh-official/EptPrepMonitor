@@ -8,6 +8,7 @@ import { router } from '../router.js';
 let currentSort = 'total-desc';
 let currentPage = 1;
 let pageSize = 10;
+let searchQuery = '';
 
 export async function renderFacultySubjectDashboard(params) {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
@@ -61,6 +62,7 @@ export async function renderFacultySubjectDashboard(params) {
 
       <div class="table-controls">
         <div class="sort-controls">
+          <input type="text" id="student-search" class="input-field" placeholder="Search by name or roll no…" style="width:220px;">
           <label>Sort by:</label>
           <select id="sort-select" class="input-field" style="width:200px;">
             <option value="total-desc">Total Points (High-Low)</option>
@@ -86,7 +88,7 @@ export async function renderFacultySubjectDashboard(params) {
         <table class="data-table">
           <thead>
             <tr>
-              <th>Rank</th>
+              <th>S.No</th>
               <th>Student</th>
               ${activities.map(a => `<th>${escapeHtml(a.label)}</th>`).join('')}
               <th>Total</th>
@@ -101,7 +103,15 @@ export async function renderFacultySubjectDashboard(params) {
   initSidebarEvents();
 
   function sortRanked(sortKey) {
-    const list = [...ranked];
+    let list = [...ranked];
+    // Apply search filter
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(s =>
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.rollNo || '').toLowerCase().includes(q)
+      );
+    }
     if (sortKey === 'total-desc') return list.sort((a, b) => b.subjectTotal - a.subjectTotal);
     if (sortKey === 'total-asc') return list.sort((a, b) => a.subjectTotal - b.subjectTotal);
     if (sortKey === 'name') return list.sort((a, b) => a.name.localeCompare(b.name));
@@ -122,10 +132,12 @@ export async function renderFacultySubjectDashboard(params) {
 
     const tbody = document.getElementById('subject-stb');
     if (tbody) {
-      tbody.innerHTML = paged.map((s, i) => {
-        const rank = start + i + 1;
+      tbody.innerHTML = paged.length === 0
+        ? `<tr><td colspan="${activities.length + 3}" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-xl);">No students found</td></tr>`
+        : paged.map((s, i) => {
+        const sno = start + i + 1;
         return `<tr data-sid="${escapeHtml(s.id)}" class="srow" style="cursor:pointer">
-          <td>${rank <= 3 ? `<div class="rank-badge rank-${rank}">${rank}</div>` : `<span style="padding-left:8px">${rank}</span>`}</td>
+          <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${sno}</td>
           <td>
             <div style="display:flex;align-items:center;gap:10px">
               <div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div>
@@ -154,7 +166,19 @@ export async function renderFacultySubjectDashboard(params) {
 
   document.getElementById('sort-select')?.addEventListener('change', (e) => {
     currentSort = e.target.value;
+    currentPage = 1;
     renderTable();
+  });
+
+  // Search
+  let searchTimer = null;
+  document.getElementById('student-search')?.addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchQuery = e.target.value.trim();
+      currentPage = 1;
+      renderTable();
+    }, 250);
   });
 
   document.getElementById('page-size-select')?.addEventListener('change', (e) => {
@@ -168,7 +192,7 @@ export async function renderFacultySubjectDashboard(params) {
   });
 
   document.getElementById('next-page-btn')?.addEventListener('click', () => {
-    const totalPages = Math.ceil(ranked.length / pageSize);
+    const totalPages = Math.ceil(sortRanked(currentSort).length / pageSize);
     if (currentPage < totalPages) { currentPage++; renderTable(); }
   });
 }

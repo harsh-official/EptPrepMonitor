@@ -16,10 +16,13 @@ let allSubjects = [];           // flat list of CourseSubject templates across a
 let currentCourseFilter = '';
 let currentPage = 1;
 let pageSize = 10;
+let rankingSearch = '';
 
 // Subject section state
 let selectedSubjectId = '';
 let subjectRanked = [];          // rankings for the selected subject
+let subjectPage = 1;
+let subjectPageSize = 20;
 
 export async function renderGlobalDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
@@ -66,6 +69,7 @@ export async function renderGlobalDashboard() {
               <option value="">All Courses</option>
               ${courses.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
             </select>
+            <input type="text" id="ranking-search" class="input-field" placeholder="Search by name or roll no…" style="width:220px;">
           </div>
           <div class="pagination-controls">
             <label>Show:</label>
@@ -84,7 +88,7 @@ export async function renderGlobalDashboard() {
           <table class="data-table">
             <thead>
               <tr>
-                <th>Rank</th>
+                <th>S.No</th>
                 <th>Student</th>
                 <th>Course</th>
                 <th>Total Points</th>
@@ -121,6 +125,17 @@ export async function renderGlobalDashboard() {
                 }).join('')}
               </select>
             </div>
+            <div class="pagination-controls">
+              <label>Show:</label>
+              <select id="subject-page-size" class="input-field" style="width:70px;">
+                <option value="20" selected>20</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+              <span class="page-info" id="subject-page-info"></span>
+              <button class="btn btn-secondary btn-sm" id="subject-prev-btn">&larr;</button>
+              <button class="btn btn-secondary btn-sm" id="subject-next-btn">&rarr;</button>
+            </div>
           </div>
 
           <div id="subject-rankings-area" class="card" style="overflow-x:auto;padding:var(--space-md);">
@@ -152,8 +167,17 @@ function renderStats(list) {
 }
 
 function getFilteredRankings() {
-  if (!currentCourseFilter) return [...allRankings];
-  return allRankings.filter(s => s.courseId === currentCourseFilter);
+  let list = allRankings;
+  if (currentCourseFilter) list = list.filter(s => s.courseId === currentCourseFilter);
+  if (rankingSearch) {
+    const q = rankingSearch.toLowerCase();
+    list = list.filter(s =>
+      (s.name || '').toLowerCase().includes(q) ||
+      (s.rollNo || '').toLowerCase().includes(q) ||
+      (s.course || '').toLowerCase().includes(q)
+    );
+  }
+  return list;
 }
 
 function renderTable() {
@@ -169,7 +193,7 @@ function renderTable() {
       const rank = start + i + 1;
       const progress = Number(s.progress) || 0;
       return `<tr>
-        <td>${rank <= 3 ? `<div class="rank-badge rank-${rank}">${rank}</div>` : `<span style="padding-left:8px">${rank}</span>`}</td>
+        <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${rank}</td>
         <td>
           <div style="display:flex;align-items:center;gap:10px">
             <div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div>
@@ -223,21 +247,36 @@ async function renderSubjectRankings() {
     return;
   }
 
+  // Store sorted for pagination
+  subjectRanked = sorted;
+  subjectPage = 1;
+  renderSubjectTable(activities, subjectMax);
+}
+
+function renderSubjectTable(activities, subjectMax) {
+  const area = document.getElementById('subject-rankings-area');
+  if (!area) return;
+  const sorted = subjectRanked;
+  const totalPages = Math.max(1, Math.ceil(sorted.length / subjectPageSize));
+  if (subjectPage > totalPages) subjectPage = totalPages;
+  const start = (subjectPage - 1) * subjectPageSize;
+  const paged = sorted.slice(start, start + subjectPageSize);
+
   area.innerHTML = `
     <table class="data-table">
       <thead>
         <tr>
-          <th>Rank</th>
+          <th>S.No</th>
           <th>Student</th>
           ${activities.map(a => `<th>${escapeHtml(a.label)}</th>`).join('')}
           <th>Total</th>
         </tr>
       </thead>
       <tbody>
-        ${sorted.map((s, i) => {
-          const rank = i + 1;
+        ${paged.map((s, i) => {
+          const sno = start + i + 1;
           return `<tr>
-            <td>${rank <= 3 ? `<div class="rank-badge rank-${rank}">${rank}</div>` : `<span style="padding-left:8px">${rank}</span>`}</td>
+            <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${sno}</td>
             <td>
               <div style="display:flex;align-items:center;gap:10px">
                 <div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div>
@@ -251,6 +290,14 @@ async function renderSubjectRankings() {
       </tbody>
     </table>
   `;
+
+  // Update pagination controls
+  const pageInfo = document.getElementById('subject-page-info');
+  if (pageInfo) pageInfo.textContent = sorted.length > 0 ? `${start + 1}-${Math.min(start + subjectPageSize, sorted.length)} of ${sorted.length}` : '0';
+  const prevBtn = document.getElementById('subject-prev-btn');
+  const nextBtn = document.getElementById('subject-next-btn');
+  if (prevBtn) prevBtn.disabled = subjectPage <= 1;
+  if (nextBtn) nextBtn.disabled = subjectPage >= totalPages;
 }
 
 function initEvents() {
@@ -258,6 +305,17 @@ function initEvents() {
     currentCourseFilter = e.target.value;
     currentPage = 1;
     renderTable();
+  });
+
+  // Search
+  let searchTimer = null;
+  document.getElementById('ranking-search')?.addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      rankingSearch = e.target.value.trim();
+      currentPage = 1;
+      renderTable();
+    }, 250);
   });
 
   document.getElementById('page-size-select')?.addEventListener('change', (e) => {
@@ -279,5 +337,25 @@ function initEvents() {
   document.getElementById('subject-filter')?.addEventListener('change', async (e) => {
     selectedSubjectId = e.target.value;
     await renderSubjectRankings();
+  });
+
+  // Subject rankings pagination
+  const subject = allSubjects.find(s => s.id === selectedSubjectId);
+  const activities = subject ? getSubjectActivities(subject) : [];
+  const subjectMax = subject ? getSubjectMaxPoints(subject) : 0;
+
+  document.getElementById('subject-page-size')?.addEventListener('change', (e) => {
+    subjectPageSize = parseInt(e.target.value);
+    subjectPage = 1;
+    renderSubjectTable(activities, subjectMax);
+  });
+
+  document.getElementById('subject-prev-btn')?.addEventListener('click', () => {
+    if (subjectPage > 1) { subjectPage--; renderSubjectTable(activities, subjectMax); }
+  });
+
+  document.getElementById('subject-next-btn')?.addEventListener('click', () => {
+    const totalPages = Math.ceil(subjectRanked.length / subjectPageSize);
+    if (subjectPage < totalPages) { subjectPage++; renderSubjectTable(activities, subjectMax); }
   });
 }

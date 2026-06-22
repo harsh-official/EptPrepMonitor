@@ -17,6 +17,14 @@ let courses = [];
 let allSubjects = [];
 let allStudents = [];
 
+// Users table pagination + search
+let userPage = 1;
+let userPageSize = 20;
+let userSearch = '';
+
+// Pre-computed: courseId → student count
+let courseStudentCounts = new Map();
+
 // Accordion state preserved across re-renders
 const expandedCourseIds = new Set();
 const expandedSubjectIds = new Set();
@@ -38,6 +46,15 @@ export async function renderAdminDashboard() {
   const totalStudents = allStudents.length;
   const totalSubjects = allSubjects.length;
   const totalCourses = courses.length;
+
+  // Pre-compute course student counts (O(n) once instead of O(n*c))
+  courseStudentCounts = new Map();
+  for (const s of allStudents) {
+    const cid = s.courseId || '';
+    courseStudentCounts.set(cid, (courseStudentCounts.get(cid) || 0) + 1);
+  }
+  userPage = 1;
+  userSearch = '';
 
   app.innerHTML = `
     <div class="app-layout">
@@ -95,10 +112,29 @@ export async function renderAdminDashboard() {
           <div class="admin-section-header">
             <h3 class="admin-section-title">Users</h3>
           </div>
+
+          <div class="table-controls">
+            <div class="sort-controls">
+              <input type="text" id="user-search" class="input-field" placeholder="Search by name, email, or roll no…" style="width:280px;">
+            </div>
+            <div class="pagination-controls">
+              <label>Show:</label>
+              <select id="user-page-size" class="input-field" style="width:70px;">
+                <option value="20" selected>20</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+              <span class="page-info" id="user-page-info"></span>
+              <button class="btn btn-secondary btn-sm" id="user-prev-btn">&larr;</button>
+              <button class="btn btn-secondary btn-sm" id="user-next-btn">&rarr;</button>
+            </div>
+          </div>
+
           <div class="card" style="overflow-x: auto;">
             <table class="data-table">
               <thead>
                 <tr>
+                  <th>S.No</th>
                   <th>User</th>
                   <th>Role</th>
                   <th>Course</th>
@@ -106,9 +142,7 @@ export async function renderAdminDashboard() {
                   <th>Last Login</th>
                 </tr>
               </thead>
-              <tbody>
-                ${renderUsersRows()}
-              </tbody>
+              <tbody id="users-tbody"></tbody>
             </table>
           </div>
         </div>
@@ -117,6 +151,7 @@ export async function renderAdminDashboard() {
   `;
 
   initSidebarEvents();
+  renderUsersTable();
   initAdminEvents();
 }
 
@@ -128,7 +163,7 @@ function renderCoursesAccordion() {
   }
   return courses.map(c => {
     const subs = allSubjects.filter(s => s.courseId === c.id);
-    const stuCount = allStudents.filter(s => s.courseId === c.id).length;
+    const stuCount = courseStudentCounts.get(c.id) || 0;
     const expanded = expandedCourseIds.has(c.id);
     return `
       <div class="admin-course-row card" style="margin-bottom:var(--space-md);padding:0;overflow:hidden;">
@@ -210,29 +245,59 @@ function renderActivityEditor(s, activities) {
   `;
 }
 
-function renderUsersRows() {
-  const users = allStudents.map(s => ({ ...s, role: 'student', course: s.course || '-' }));
-  return users.map(u => {
-    const roleBadgeClass = u.role === 'admin' ? 'badge-primary' : '';
-    const loginTime = u.lastLogin ? new Date(u.lastLogin).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
-    return `
-      <tr>
-        <td>
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.65rem;">${escapeHtml(getInitials(u.name || ''))}</div>
-            <div>
-              <div style="font-weight: 500;">${escapeHtml(u.name)}</div>
-              <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(u.email)}</div>
-            </div>
-          </div>
-        </td>
-        <td><span class="badge ${roleBadgeClass}">${escapeHtml(u.role)}</span></td>
-        <td>${escapeHtml(u.course || '-')}</td>
-        <td>${u.totalPoints != null ? Number(u.totalPoints) || 0 : '-'}</td>
-        <td>${loginTime}</td>
-      </tr>
-    `;
-  }).join('');
+function getFilteredUsers() {
+  if (!userSearch) return allStudents;
+  const q = userSearch.toLowerCase();
+  return allStudents.filter(u =>
+    (u.name || '').toLowerCase().includes(q) ||
+    (u.email || '').toLowerCase().includes(q) ||
+    (u.rollNo || '').toLowerCase().includes(q)
+  );
+}
+
+function renderUsersTable() {
+  const filtered = getFilteredUsers();
+  const totalPages = Math.max(1, Math.ceil(filtered.length / userPageSize));
+  if (userPage > totalPages) userPage = totalPages;
+  const start = (userPage - 1) * userPageSize;
+  const paged = filtered.slice(start, start + userPageSize);
+
+  const tbody = document.getElementById('users-tbody');
+  if (tbody) {
+    tbody.innerHTML = paged.length === 0
+      ? `<tr><td colspan="6" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-xl);">No users found</td></tr>`
+      : paged.map((u, i) => {
+        const sno = start + i + 1;
+        const roleBadgeClass = u.role === 'admin' ? 'badge-primary' : '';
+        const loginTime = u.lastLogin ? new Date(u.lastLogin).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
+        return `
+          <tr>
+            <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${sno}</td>
+            <td>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.65rem;">${escapeHtml(getInitials(u.name || ''))}</div>
+                <div>
+                  <div style="font-weight: 500;">${escapeHtml(u.name || '')}</div>
+                  <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(u.email || '')}</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="badge ${roleBadgeClass}">${escapeHtml(u.role || 'student')}</span></td>
+            <td>${escapeHtml(u.course || '-')}</td>
+            <td>${u.totalPoints != null ? Number(u.totalPoints) || 0 : '-'}</td>
+            <td>${loginTime}</td>
+          </tr>
+        `;
+      }).join('');
+  }
+
+  const pageInfo = document.getElementById('user-page-info');
+  if (pageInfo) pageInfo.textContent = filtered.length > 0 ? `${start + 1}-${Math.min(start + userPageSize, filtered.length)} of ${filtered.length}` : '0';
+
+  const prevBtn = document.getElementById('user-prev-btn');
+  const nextBtn = document.getElementById('user-next-btn');
+  if (prevBtn) prevBtn.disabled = userPage <= 1;
+  if (nextBtn) nextBtn.disabled = userPage >= totalPages;
 }
 
 // ===== Event wiring =====
@@ -240,6 +305,34 @@ function renderUsersRows() {
 function initAdminEvents() {
   // Add course
   document.getElementById('add-course-btn')?.addEventListener('click', showAddCourseModal);
+
+  // Users table: search
+  let searchTimer = null;
+  document.getElementById('user-search')?.addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      userSearch = e.target.value.trim();
+      userPage = 1;
+      renderUsersTable();
+    }, 250);
+  });
+
+  // Users table: page size
+  document.getElementById('user-page-size')?.addEventListener('change', (e) => {
+    userPageSize = parseInt(e.target.value);
+    userPage = 1;
+    renderUsersTable();
+  });
+
+  // Users table: prev/next
+  document.getElementById('user-prev-btn')?.addEventListener('click', () => {
+    if (userPage > 1) { userPage--; renderUsersTable(); }
+  });
+  document.getElementById('user-next-btn')?.addEventListener('click', () => {
+    const filtered = getFilteredUsers();
+    const totalPages = Math.ceil(filtered.length / userPageSize);
+    if (userPage < totalPages) { userPage++; renderUsersTable(); }
+  });
 
   // Bulk-create students from parent (background job)
   document.getElementById('bulk-create-students-btn')?.addEventListener('click', async (e) => {
