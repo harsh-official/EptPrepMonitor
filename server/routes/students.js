@@ -53,6 +53,7 @@ router.get('/', requireRole('admin'), async (req, res) => {
       { name:   { $regex: search, $options: 'i' } },
       { rollNo: { $regex: search, $options: 'i' } },
       { email:  { $regex: search, $options: 'i' } },
+      { phone:  { $regex: search, $options: 'i' } },
     ];
   }
   let students = await User.find(filter).select('-password').sort({ name: 1 });
@@ -127,7 +128,8 @@ router.get('/rankings', async (req, res) => {
       id:              String(u._id),
       name:            u.name,
       rollNo:          u.rollNo || '',
-      email:           u.email,
+      email:           u.email || '',
+      phone:           u.phone || '',
       streak:          u.streak?.current || 0,
       lastLogin:       u.lastLogin || null,
       lastDataUpdated: lastUpdateByKey.get(key) || null,
@@ -161,7 +163,7 @@ router.get('/subject-rankings/:subjectId', async (req, res) => {
     name:     ref.name,
   }).lean();
   const userIds = peers.map(p => p.userId);
-  const users = await User.find({ _id: { $in: userIds } }).select('name rollNo streak').lean();
+  const users = await User.find({ _id: { $in: userIds } }).select('name rollNo phone email streak').lean();
   const userMap = new Map(users.map(u => [String(u._id), u]));
 
   const result = peers.map(p => {
@@ -174,6 +176,8 @@ router.get('/subject-rankings/:subjectId', async (req, res) => {
       id:        String(p.userId),
       name:      u.name || 'Student',
       rollNo:    u.rollNo || '',
+      phone:     u.phone || '',
+      email:     u.email || '',
       streak:    u.streak?.current || 0,
       activityPoints,
       subjectTotal,
@@ -302,6 +306,20 @@ async function runBulkCreate(incomingAuth) {
     return `Student #${String(u._id || s._id || '').slice(-6)}`;
   }
 
+  // Phone lives under different keys across parent records — probe the common
+  // ones on both the wrapper record and the nested studentId object.
+  function phoneFor(record) {
+    const u = record.studentId || {};
+    const candidates = [
+      u.phone, u.mobile, u.phoneNumber, u.contact, u.contactNumber, u.mobileNumber,
+      record.phone, record.mobile, record.phoneNumber, record.contact,
+    ];
+    for (const c of candidates) {
+      if (c != null && String(c).trim()) return String(c).trim().slice(0, 20);
+    }
+    return '';
+  }
+
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const url = `${PARENT_BASE}/api/search/students?page=${page}&limit=${PAGE_SIZE}`;
@@ -342,6 +360,7 @@ async function runBulkCreate(incomingAuth) {
         const parentId = String(su._id);
         const email = (su.email && String(su.email).toLowerCase().trim()) || `parent-${parentId}@ept.local`;
         const name  = nameFor(record);
+        const phone = phoneFor(record);
 
         try {
           let user;
@@ -350,7 +369,7 @@ async function runBulkCreate(incomingAuth) {
             const before = await User.findOne({ parentId }).select('_id').lean();
             user = await User.findOneAndUpdate(
               { parentId },
-              { $setOnInsert: { parentId, email, name, role: 'student' } },
+              { $setOnInsert: { parentId, email, name, role: 'student', ...(phone ? { phone } : {}) } },
               { new: true, upsert: true, setDefaultsOnInsert: true },
             );
             wasCreated = !before;
@@ -377,6 +396,24 @@ async function runBulkCreate(incomingAuth) {
           }
 
           if (wasCreated) bulkJob.created++; else bulkJob.alreadyExisted++;
+
+          // Backfill on re-run: populate phone, and upgrade placeholder emails
+          // (parent-*@ept.local) to a real address when the parent now has one.
+          if (!wasCreated) {
+            if (phone) {
+              // Only write when it actually changed — avoids a redundant write
+              // per user on every re-run for tens of thousands of rows.
+              try { await User.updateOne({ _id: user._id, phone: { $ne: phone } }, { $set: { phone } }); } catch { /* non-fatal */ }
+            }
+            if (su.email && !email.endsWith('@ept.local')) {
+              try {
+                await User.updateOne(
+                  { _id: user._id, email: { $regex: '@ept\\.local$' } },
+                  { $set: { email } },
+                );
+              } catch { /* email collision — leave existing address as-is */ }
+            }
+          }
 
           const now = new Date();
           const upd = await Enrollment.updateOne(

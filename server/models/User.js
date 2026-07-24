@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema({
   role:         { type: String, enum: ['student', 'admin'], default: 'student' },
   rollNo:       { type: String, default: '' },
   enrollmentNo: { type: String, default: '' },
+  phone:        { type: String, default: '' },
   courseIds:    [String],
   settings: {
     dailyStudyHours: { type: Number, default: 6 },
