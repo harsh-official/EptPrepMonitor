@@ -108,7 +108,7 @@ export async function renderHome() {
           <div class="stat-card">
             <div class="stat-card-icon">&#9989;</div>
             <div class="stat-card-value">${subjectsCompleted}/${subjectsTotal}</div>
-            <div class="stat-card-label">Subjects Completed</div>
+            <div class="stat-card-label">Progress Updates Completed</div>
           </div>
         </div>
 

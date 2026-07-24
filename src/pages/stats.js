@@ -89,7 +89,7 @@ export async function renderStats() {
           <div class="stat-card">
             <div class="stat-card-icon">\u2705</div>
             <div class="stat-card-value">${subjectsCompleted}/${subjectsTotal}</div>
-            <div class="stat-card-label">Subjects Completed</div>
+            <div class="stat-card-label">Progress Updates Completed</div>
           </div>
           <div class="stat-card">
             <div class="stat-card-icon">\uD83D\uDD25</div>
@@ -108,7 +108,7 @@ export async function renderStats() {
         <div class="two-columns">
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Subject Progress</h3>
+              <h3 class="card-title">Progress Breakdown</h3>
             </div>
             ${subjectProgress.map(s => `
               <div class="h-progress-item">

@@ -71,7 +71,7 @@ export async function renderGlobalDashboard() {
               <option value="">All Courses</option>
               ${courses.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
             </select>
-            <input type="text" id="ranking-search" class="input-field" placeholder="Search by name or roll no…" style="width:220px;">
+            <input type="text" id="ranking-search" class="input-field" placeholder="Search by name, phone, or email…" style="width:220px;">
           </div>
           <div class="pagination-controls">
             <label>Show:</label>
@@ -93,9 +93,10 @@ export async function renderGlobalDashboard() {
                 <th>S.No</th>
                 <th>Student</th>
                 <th>Course</th>
+                <th>Phone</th>
+                <th>Email</th>
                 <th>Total Points</th>
                 <th>Progress</th>
-                <th>Streak</th>
               </tr>
             </thead>
             <tbody id="global-tbody"></tbody>
@@ -175,7 +176,8 @@ function getFilteredRankings() {
     const q = rankingSearch.toLowerCase();
     list = list.filter(s =>
       (s.name || '').toLowerCase().includes(q) ||
-      (s.rollNo || '').toLowerCase().includes(q) ||
+      (s.phone || '').toLowerCase().includes(q) ||
+      (s.email || '').toLowerCase().includes(q) ||
       (s.course || '').toLowerCase().includes(q)
     );
   }
@@ -199,10 +201,12 @@ function renderTable() {
         <td>
           <div style="display:flex;align-items:center;gap:10px">
             <div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div>
-            <div><div style="font-weight:500">${escapeHtml(s.name)}</div><div style="font:var(--font-label-sm);color:var(--on-surface-variant)">${escapeHtml(s.rollNo)}</div></div>
+            <div><div style="font-weight:500">${escapeHtml(s.name)}</div></div>
           </div>
         </td>
         <td><span class="badge">${escapeHtml(s.course)}</span></td>
+        <td style="white-space:nowrap">${escapeHtml(s.phone || '—')}</td>
+        <td style="white-space:nowrap">${escapeHtml(s.email || '—')}</td>
         <td style="font-weight:600;color:var(--primary)">${Number(s.totalPoints) || 0}</td>
         <td>
           <div style="display:flex;align-items:center;gap:8px">
@@ -212,7 +216,6 @@ function renderTable() {
             <span>${progress}%</span>
           </div>
         </td>
-        <td>🔥 ${Number(s.streak) || 0}</td>
       </tr>`;
     }).join('');
   }
@@ -282,7 +285,7 @@ function renderSubjectTable(activities, subjectMax) {
             <td>
               <div style="display:flex;align-items:center;gap:10px">
                 <div class="sidebar-avatar" style="width:32px;height:32px;font-size:.65rem">${escapeHtml(getInitials(s.name || ''))}</div>
-                <div><div style="font-weight:500">${escapeHtml(s.name)}</div><div style="font:var(--font-label-sm);color:var(--on-surface-variant)">${escapeHtml(s.rollNo || '')}</div></div>
+                <div><div style="font-weight:500">${escapeHtml(s.name)}</div>${s.phone ? `<div style="font:var(--font-label-sm);color:var(--on-surface-variant)">${escapeHtml(s.phone)}</div>` : ''}</div>
               </div>
             </td>
             ${activities.map(a => `<td>${Number(s.activityPoints?.[a.id]) || 0}/${Number(a.max) || 0}</td>`).join('')}

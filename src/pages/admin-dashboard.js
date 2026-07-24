@@ -61,7 +61,7 @@ export async function renderAdminDashboard() {
       ${renderSidebar('admin-dashboard')}
       <main class="main-content">
         <div class="page-header">
-          <h1 class="page-title">Admin Panel</h1>
+          <h1 class="page-title">Dashboard</h1>
         </div>
 
         <div class="stat-cards" style="margin-bottom: var(--space-xl);">
@@ -251,6 +251,7 @@ function getFilteredUsers() {
   return allStudents.filter(u =>
     (u.name || '').toLowerCase().includes(q) ||
     (u.email || '').toLowerCase().includes(q) ||
+    (u.phone || '').toLowerCase().includes(q) ||
     (u.rollNo || '').toLowerCase().includes(q)
   );
 }
@@ -303,6 +304,25 @@ function renderUsersTable() {
 // ===== Event wiring =====
 
 function initAdminEvents() {
+  bindStaticEvents();
+  bindAccordionEvents();
+}
+
+// Re-render ONLY the courses accordion + re-bind its events. Expand/collapse
+// used to call renderAdminDashboard(), which re-ran the data fetches and
+// rebuilt the entire page (stat cards, users table, per-course counts over
+// every student). With tens of thousands of users that made every toggle
+// visibly hang. This touches just the accordion subtree instead.
+function refreshAccordion() {
+  const el = document.getElementById('courses-accordion');
+  if (!el) return;
+  el.innerHTML = renderCoursesAccordion();
+  bindAccordionEvents();
+}
+
+// Events bound once per full render and never invalidated by an accordion
+// re-render (they live outside #courses-accordion).
+function bindStaticEvents() {
   // Add course
   document.getElementById('add-course-btn')?.addEventListener('click', showAddCourseModal);
 
@@ -391,7 +411,11 @@ function initAdminEvents() {
       // initial start call. The poll handles button state itself.
     }
   });
+}
 
+// Events bound to elements inside #courses-accordion. Must be re-bound every
+// time the accordion is re-rendered (its innerHTML is replaced).
+function bindAccordionEvents() {
   // Course header toggle (expand/collapse)
   document.querySelectorAll('.admin-course-header').forEach(header => {
     header.addEventListener('click', (e) => {
@@ -399,7 +423,7 @@ function initAdminEvents() {
       const id = header.dataset.courseId;
       if (expandedCourseIds.has(id)) expandedCourseIds.delete(id);
       else expandedCourseIds.add(id);
-      renderAdminDashboard();
+      refreshAccordion();
     });
   });
 
@@ -410,7 +434,7 @@ function initAdminEvents() {
       const id = header.dataset.subjectId;
       if (expandedSubjectIds.has(id)) expandedSubjectIds.delete(id);
       else expandedSubjectIds.add(id);
-      renderAdminDashboard();
+      refreshAccordion();
     });
   });
 
@@ -634,9 +658,13 @@ function showAddSubjectModal(courseId) {
       const name = document.getElementById('new-sub-name')?.value?.trim();
       const color = document.getElementById('new-sub-color')?.value || '#818cf8';
       if (!name) { showToast('Please enter a subject name', 'error'); return; }
+      // Seed from this course's default activity template if the admin set one,
+      // otherwise fall back to the global default set.
+      const course = courses.find(c => c.id === courseId);
+      const template = (course?.defaultActivities?.length ? course.defaultActivities : getDefaultActivities());
       const res = await saveCourseSubjectTemplate({
         name, color, courseId,
-        activities: getDefaultActivities().map(({ id, label, max }) => ({ id, label, max })),
+        activities: template.map(({ id, label, max }) => ({ id, label, max })),
       });
       if (res?.success) {
         expandedCourseIds.add(courseId);

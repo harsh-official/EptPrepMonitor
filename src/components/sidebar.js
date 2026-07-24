@@ -1,39 +1,68 @@
 // Sidebar component
 import { getCurrentUserData, isAdmin } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
-import { router } from '../router.js';
+
+// EPT brand logo. Swap this URL for the canonical hosted logo if it changes.
+// If the image fails to load we fall back to a small "EPT" text badge.
+const EPT_LOGO_URL = 'https://exampreptool.com/logo.png';
+
+// Where the "Back" link and the brand/logo click should send the user.
+// Admin → parent admin dashboard; students → the course-subscription page.
+function backUrl() {
+  return isAdmin()
+    ? 'https://exampreptool.com/admin/dashboard'
+    : 'https://exampreptool.com/subscribeCourses';
+}
+
+function logoImg(cls) {
+  // Inline onerror swaps the <img> for an "EPT" text badge if the URL 404s.
+  return `<img src="${EPT_LOGO_URL}" alt="EPT" class="${cls}" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'EPT',className:'brand-logo-fallback'}))">`;
+}
 
 export function renderSidebar(activeItem = 'home') {
   const user = getCurrentUserData();
   const name = user?.name || 'User';
   const role = user?.role || 'student';
   const initials = getInitials(name);
+  const back = backUrl();
 
   const studentNav = [
-    { id: 'home', icon: '\uD83C\uDFE0', label: 'Home', path: '/home' },
-    { id: 'syllabus', icon: '\uD83D\uDCDA', label: 'Syllabus', path: '/syllabus' },
-    { id: 'stats', icon: '\uD83D\uDCCA', label: 'Stats & Rankings', path: '/stats' },
-    { id: 'planner', icon: '\uD83D\uDCC5', label: 'Study Planner', path: '/planner' },
-    { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
+    { id: 'home', icon: '🏠', label: 'Dashboard', path: '/home' },
+    { id: 'syllabus', icon: '📚', label: 'Progress Updates', path: '/syllabus' },
+    { id: 'stats', icon: '📊', label: 'Stats & Rankings', path: '/stats' },
+    { id: 'planner', icon: '📅', label: 'Study Planner', path: '/planner' },
+    { id: 'settings', icon: '⚙️', label: 'Settings', path: '/settings' },
   ];
 
   const adminNav = [
-    { id: 'admin-dashboard', icon: '\uD83D\uDEE1\uFE0F', label: 'Admin Panel', path: '/admin' },
-    { id: 'global-dashboard', icon: '\uD83C\uDF10', label: 'Global Rankings', path: '/global' },
-    { id: 'settings', icon: '\u2699\uFE0F', label: 'Settings', path: '/settings' },
+    { id: 'admin-dashboard', icon: '🛡️', label: 'Dashboard', path: '/admin' },
+    { id: 'global-dashboard', icon: '🌐', label: 'Global Rankings', path: '/global' },
+    { id: 'settings', icon: '⚙️', label: 'Settings', path: '/settings' },
   ];
 
   const navItems = isAdmin() ? adminNav : studentNav;
 
   return `
-    <aside class="sidebar">
-      <div class="sidebar-brand">
-        <div class="sidebar-brand-icon">\uD83D\uDCD6</div>
+    <header class="mobile-topbar">
+      <button class="mobile-menu-btn" id="sidebar-menu-btn" aria-label="Open menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <a class="mobile-topbar-brand" href="${back}">
+        <span class="mobile-topbar-logo">${logoImg('brand-logo-img')}</span>
+        <span class="mobile-topbar-title">Mentorship</span>
+      </a>
+    </header>
+
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+    <aside class="sidebar" id="app-sidebar">
+      <a class="sidebar-brand" href="${back}">
+        <div class="sidebar-brand-icon">${logoImg('brand-logo-img')}</div>
         <div class="sidebar-brand-text">
-          EPT Monitor
+          Mentorship
           <span>exampreptool.com</span>
         </div>
-      </div>
+      </a>
 
       <div class="sidebar-profile">
         <div class="sidebar-avatar">${escapeHtml(initials)}</div>
@@ -53,8 +82,8 @@ export function renderSidebar(activeItem = 'home') {
       </nav>
 
       <div class="sidebar-footer">
-        <a href="https://exampreptool.com/subscribeCourses" class="sidebar-nav-item" id="back-btn">
-          <span class="nav-icon">\u2190</span>
+        <a href="${back}" class="sidebar-nav-item" id="back-btn">
+          <span class="nav-icon">←</span>
           <span class="nav-label">Back to ExamPrepTool</span>
         </a>
       </div>
@@ -63,5 +92,30 @@ export function renderSidebar(activeItem = 'home') {
 }
 
 export function initSidebarEvents() {
-  // Back-to-parent link is a plain anchor; no JS wiring needed.
+  const sidebar = document.getElementById('app-sidebar');
+  const overlay = document.getElementById('sidebar-overlay');
+  const btn = document.getElementById('sidebar-menu-btn');
+
+  const close = () => {
+    sidebar?.classList.remove('open');
+    overlay?.classList.remove('show');
+    document.body.classList.remove('drawer-open');
+    btn?.setAttribute('aria-expanded', 'false');
+  };
+  const open = () => {
+    sidebar?.classList.add('open');
+    overlay?.classList.add('show');
+    document.body.classList.add('drawer-open');
+    btn?.setAttribute('aria-expanded', 'true');
+  };
+
+  btn?.addEventListener('click', () => {
+    if (sidebar?.classList.contains('open')) close();
+    else open();
+  });
+  overlay?.addEventListener('click', close);
+  // Tapping any nav link closes the drawer on mobile.
+  sidebar?.querySelectorAll('.sidebar-nav-item').forEach(a =>
+    a.addEventListener('click', close)
+  );
 }

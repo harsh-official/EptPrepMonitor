@@ -4,9 +4,15 @@ import { getCurrentUserData, setCurrentUserData, isAdmin } from '../utils/auth.j
 import {
   updateUserProfile, updateUserSettings, getCourses,
   getStudentEnrollments, requestEnrollment,
-  getAllStudents
+  getAllStudents, saveCourse, getDefaultActivities
 } from '../utils/db.js';
 import { showToast, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
+
+// Admin "default activities per course" editor state (module-scoped so the
+// event handlers can mutate the working list between re-renders).
+let adminCourses = [];
+let daCourseId = '';
+let daActivities = [];
 
 export async function renderSettings() {
   const app = document.getElementById('app');
@@ -17,6 +23,7 @@ export async function renderSettings() {
   const std = !adm;
 
   const allCourses = await getCourses();
+  adminCourses = allCourses;
 
   let body = '';
   if (std) {
@@ -62,15 +69,9 @@ function renderProfileSection(user, { showIdentifiers }) {
             <input type="text" id="settings-name" class="input-field" value="${escapeHtml(user?.name || '')}">
           </div>
           ${showIdentifiers ? `
-          <div style="display: flex; gap: 12px;">
-            <div class="input-group" style="flex: 1;">
-              <label>Roll No</label>
-              <input type="text" id="settings-rollno" class="input-field" value="${escapeHtml(user?.rollNo || '')}">
-            </div>
-            <div class="input-group" style="flex: 1;">
-              <label>Enrollment No</label>
-              <input type="text" id="settings-enrollment" class="input-field" value="${escapeHtml(user?.enrollmentNo || '')}">
-            </div>
+          <div class="input-group">
+            <label>Phone Number</label>
+            <input type="tel" id="settings-phone" class="input-field" value="${escapeHtml(user?.phone || '')}" placeholder="e.g., 9876543210">
           </div>
           ` : ''}
         </div>
@@ -266,6 +267,29 @@ async function renderAdminSettings(user, settings, currentTheme, allCourses) {
       </div>
     </div>
 
+    <!-- Default Activities per Course -->
+    <div class="settings-section">
+      <h3 class="settings-section-title">Default Activities per Course</h3>
+      <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-bottom:var(--space-md);">
+        New subjects added to a course start from this activity template. Leave it empty to fall back to the global default set.
+      </div>
+      ${allCourses.length === 0 ? `
+        <div style="font:var(--font-body-md);color:var(--on-surface-variant);">Create a course first to configure its default activities.</div>
+      ` : `
+        <div class="input-group" style="margin-bottom:var(--space-md);max-width:320px;">
+          <label>Course</label>
+          <select id="da-course-select" class="input-field">
+            ${allCourses.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div id="da-editor"></div>
+        <div style="display:flex;gap:var(--space-sm);margin-top:var(--space-sm);flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="da-add-btn">+ Add Activity</button>
+          <button class="btn btn-primary btn-sm" id="da-save-btn">Save Default Activities</button>
+        </div>
+      `}
+    </div>
+
     ${renderAppearanceSection(currentTheme)}
 
     <!-- Notifications -->
@@ -367,6 +391,89 @@ function initAdminEvents() {
     const el = document.getElementById('admin-student-count');
     if (el) el.textContent = String(list.length);
   });
+
+  // Default-activities-per-course editor
+  const daSelect = document.getElementById('da-course-select');
+  if (daSelect) {
+    daCourseId = daSelect.value || (adminCourses[0]?.id || '');
+    daActivities = daTemplateFor(daCourseId);
+    renderDaEditor();
+
+    daSelect.addEventListener('change', () => {
+      daCourseId = daSelect.value;
+      daActivities = daTemplateFor(daCourseId);
+      renderDaEditor();
+    });
+    document.getElementById('da-add-btn')?.addEventListener('click', () => {
+      daActivities.push({ label: '', max: 10 });
+      renderDaEditor();
+    });
+    document.getElementById('da-save-btn')?.addEventListener('click', saveDefaultActivities);
+  }
+}
+
+// Build a working copy of a course's default activities (or the global
+// default set when the course has none configured yet).
+function daTemplateFor(courseId) {
+  const c = adminCourses.find(x => x.id === courseId);
+  const list = (c?.defaultActivities?.length ? c.defaultActivities : getDefaultActivities());
+  return list.map(a => ({ label: a.label || '', max: Number(a.max) || 1 }));
+}
+
+function renderDaEditor() {
+  const box = document.getElementById('da-editor');
+  if (!box) return;
+  box.innerHTML = daActivities.length === 0
+    ? `<div style="font:var(--font-label-sm);color:var(--on-surface-variant);padding:var(--space-sm) 0;">No activities — new subjects in this course will use the global default set.</div>`
+    : daActivities.map((a, i) => `
+      <div class="da-row" style="display:flex;gap:var(--space-sm);align-items:center;margin-bottom:var(--space-sm);">
+        <input type="text" class="input-field da-label" data-idx="${i}" value="${escapeHtml(a.label)}" placeholder="Activity label" maxlength="60" style="flex:1;min-width:0;">
+        <input type="number" class="input-field da-max" data-idx="${i}" value="${Number(a.max) || 1}" min="1" max="100" style="width:90px;">
+        <button class="btn btn-ghost btn-sm da-remove-btn" data-idx="${i}" style="color:var(--danger);" title="Remove">✕</button>
+      </div>
+    `).join('');
+
+  box.querySelectorAll('.da-label').forEach(inp => inp.addEventListener('input', () => {
+    const i = Number(inp.dataset.idx);
+    if (daActivities[i]) daActivities[i].label = inp.value;
+  }));
+  box.querySelectorAll('.da-max').forEach(inp => inp.addEventListener('input', () => {
+    const i = Number(inp.dataset.idx);
+    if (daActivities[i]) daActivities[i].max = parseInt(inp.value) || 1;
+  }));
+  box.querySelectorAll('.da-remove-btn').forEach(btn => btn.addEventListener('click', () => {
+    const i = Number(btn.dataset.idx);
+    daActivities.splice(i, 1);
+    renderDaEditor();
+  }));
+}
+
+async function saveDefaultActivities() {
+  const course = adminCourses.find(c => c.id === daCourseId);
+  if (!course) { showToast('Select a course first', 'error'); return; }
+
+  const cleaned = [];
+  for (const a of daActivities) {
+    const label = String(a.label || '').trim();
+    const max = Number(a.max);
+    if (!label) { showToast('Every activity needs a label', 'error'); return; }
+    if (!Number.isFinite(max) || max < 1 || max > 100) { showToast('Max points must be between 1 and 100', 'error'); return; }
+    cleaned.push({ label, max: Math.round(max) });
+  }
+
+  const res = await saveCourse({
+    id: course.id,
+    name: course.name,
+    description: course.description || course.name,
+    threshold: Number(course.threshold) || 100,
+    defaultActivities: cleaned,
+  });
+  if (res?.success) {
+    course.defaultActivities = cleaned.length ? cleaned : undefined;
+    showToast('Default activities saved', 'success');
+  } else {
+    showToast(res?.error || 'Could not save default activities', 'error');
+  }
 }
 
 // ============================================================
@@ -375,8 +482,7 @@ function initAdminEvents() {
 async function saveStudentSettings(user) {
   const updatedProfile = {
     name: document.getElementById('settings-name')?.value || user.name,
-    rollNo: document.getElementById('settings-rollno')?.value || '',
-    enrollmentNo: document.getElementById('settings-enrollment')?.value || '',
+    phone: document.getElementById('settings-phone')?.value?.trim() || '',
   };
   const updatedSettings = {
     dailyStudyHours: parseInt(document.getElementById('study-hours-slider')?.value) || 6,

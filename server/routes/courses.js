@@ -29,16 +29,46 @@ router.get('/', async (req, res) => {
 // All write routes below require auth + admin role
 router.use(protect);
 
+// Validate + normalize an incoming default-activities list. Returns
+// `undefined` when the caller didn't send the field (leave untouched),
+// or a cleaned array (possibly empty → clears the per-course template).
+function sanitizeDefaultActivities(raw) {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const cleaned = [];
+  for (const a of raw.slice(0, 15)) {
+    if (!a || typeof a !== 'object') continue;
+    const label = String(a.label || '').trim().slice(0, 60);
+    const max = Number(a.max);
+    if (!label || !Number.isFinite(max) || max < 1 || max > 100) continue;
+    let id = String(a.id || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+      || label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+      || ('act-' + (cleaned.length + 1));
+    while (seen.has(id)) id = id + '-' + (cleaned.length + 1);
+    seen.add(id);
+    cleaned.push({ id, label, max: Math.round(max) });
+  }
+  return cleaned;
+}
+
 // POST /api/courses  (admin)
 router.post('/', requireRole('admin'), async (req, res) => {
   try {
     const { id, name, description, threshold } = req.body;
+    const defaultActivities = sanitizeDefaultActivities(req.body.defaultActivities);
     let course = id ? await Course.findById(id).catch(() => null) : null;
     if (course) {
       Object.assign(course, { name, description, threshold });
+      if (defaultActivities !== undefined) {
+        course.defaultActivities = defaultActivities.length ? defaultActivities : undefined;
+      }
       await course.save();
     } else {
-      course = await Course.create({ name, description, threshold });
+      course = await Course.create({
+        name, description, threshold,
+        ...(defaultActivities && defaultActivities.length ? { defaultActivities } : {}),
+      });
     }
     clearCache();
     res.json({ success: true, id: String(course._id) });

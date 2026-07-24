@@ -367,6 +367,108 @@ ul, ol { list-style: none; }
   border-top: 1px solid rgba(70, 69, 85, 0.15);
 }
 
+/* Brand is a link to the parent app — strip default anchor styling. */
+.sidebar-brand,
+.sidebar-brand:hover {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Logo image inside the brand icon container. */
+.sidebar-brand-icon {
+  overflow: hidden;
+  padding: 0;
+}
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.brand-logo-fallback {
+  font: var(--font-label-lg);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff;
+}
+
+/* ============================================================
+   MOBILE TOP BAR + DRAWER (hidden on desktop)
+   ============================================================ */
+.mobile-topbar {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 0 var(--space-md);
+  background: var(--surface-container-low);
+  border-bottom: 1px solid var(--outline-variant, rgba(70, 69, 85, 0.15));
+  z-index: 130;
+}
+
+.mobile-topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  text-decoration: none;
+  color: var(--on-surface);
+}
+.mobile-topbar-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--primary-container), var(--primary));
+  flex-shrink: 0;
+}
+.mobile-topbar-title {
+  font: var(--font-title-md);
+  font-weight: 700;
+}
+
+.mobile-menu-btn {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+.mobile-menu-btn:hover { background: var(--surface-container); }
+.mobile-menu-btn span {
+  display: block;
+  height: 2px;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--on-surface);
+  transition: transform var(--transition-fast), opacity var(--transition-fast);
+}
+
+.sidebar-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity var(--transition-normal);
+  z-index: 140;
+}
+.sidebar-overlay.show { opacity: 1; }
+body.drawer-open { overflow: hidden; }
+
 /* ============================================================
    BUTTONS
    ============================================================ */
@@ -2326,40 +2428,73 @@ ul, ol { list-style: none; }
   .three-columns { grid-template-columns: 1fr 1fr; }
 }
 
-@media (max-width: 768px) {
-  .sidebar { width: var(--sidebar-collapsed); padding: var(--space-sm); }
+@media (max-width: 900px) {
+  /* Show the mobile chrome; the sidebar becomes an off-canvas drawer. */
+  .mobile-topbar { display: flex; }
+  .sidebar-overlay { display: block; }
+
+  .sidebar {
+    width: min(80vw, 300px);
+    padding: var(--space-lg) var(--space-md);
+    transform: translateX(-100%);
+    transition: transform var(--transition-normal);
+    box-shadow: none;
+    z-index: 200;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
+  }
+  /* Full labels/text inside the drawer (not an icon rail). */
   .sidebar-brand-text,
   .sidebar-user-info,
-  .nav-label { display: none; }
-  .sidebar-nav-item { justify-content: center; padding: 10px; }
-  .sidebar-nav-item .nav-icon { margin: 0; }
-  .sidebar-profile { justify-content: center; }
-  .sidebar-brand { justify-content: center; }
-  .main-content { margin-left: var(--sidebar-collapsed); padding: var(--space-md); max-width: calc(100vw - var(--sidebar-collapsed)); }
+  .nav-label { display: block; }
+  .sidebar-nav-item { justify-content: flex-start; padding: var(--space-md); }
+
+  .main-content {
+    margin-left: 0;
+    max-width: 100vw;
+    width: 100%;
+    padding: calc(56px + var(--space-md)) var(--space-md) var(--space-lg);
+  }
+
   .stat-cards { grid-template-columns: repeat(2, 1fr); }
   .login-hero { display: none; }
   .login-form-side { padding: var(--space-xl); }
-  .three-columns { grid-template-columns: 1fr; }
-  .activity-label { width: 100px; }
-  .activity-slider { max-width: 140px; }
-  .table-controls { flex-direction: column; align-items: flex-start; }
-  .page-header { flex-direction: column; align-items: flex-start; }
+  .three-columns,
+  .two-columns { grid-template-columns: 1fr; }
+  .table-controls { flex-direction: column; align-items: stretch; gap: var(--space-sm); }
+  .table-controls .sort-controls,
+  .table-controls .pagination-controls { flex-wrap: wrap; }
+  .table-controls .input-field { width: 100% !important; max-width: none; }
+  .page-header { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
   .settings-row { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
-  .settings-control { align-self: flex-end; }
+  .settings-control { align-self: stretch; justify-content: flex-start; }
   .student-info-header { flex-direction: column; text-align: center; }
   .student-info-stats { justify-content: center; }
   .faculty-actions { flex-wrap: wrap; }
   .h-progress-label { width: 70px; }
 }
 
-@media (max-width: 480px) {
-  .stat-cards { grid-template-columns: 1fr; }
-  .two-columns { gap: var(--space-md); }
+@media (max-width: 560px) {
+  .stat-cards { grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+  .stat-card { padding: var(--space-md); }
   .welcome-banner { padding: var(--space-lg); }
   .welcome-text { font: var(--font-title-lg); }
+  .page-title { font: var(--font-headline-sm); }
   .toast { max-width: calc(100vw - 48px); }
   .modal { width: 95%; padding: var(--space-md); }
   .calendar-day { font: var(--font-label-sm); }
   .tabs { overflow-x: auto; }
   .tab { white-space: nowrap; padding: 8px 14px; }
+  /* Keep the subject/activity controls usable on narrow screens. */
+  .activity-row { flex-wrap: wrap; }
+  .activity-label { width: 100%; margin-bottom: 4px; }
+  .activity-slider-wrap { width: 100%; }
+  .activity-slider { flex: 1; max-width: none; }
+  .subject-card-header { flex-wrap: wrap; gap: var(--space-sm); }
+}
+
+@media (max-width: 380px) {
+  .stat-cards { grid-template-columns: 1fr; }
 }

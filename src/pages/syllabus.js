@@ -34,8 +34,8 @@ export async function renderSyllabus() {
       <main class="main-content">
         <div class="page-header">
           <div>
-            <h1 class="page-title">Syllabus Tracker</h1>
-            <p class="page-subtitle">Track your subject-wise preparation progress</p>
+            <h1 class="page-title">Progress Updates</h1>
+            <p class="page-subtitle">Track your preparation progress, update by update</p>
           </div>
           <div style="display:flex;align-items:center;gap:var(--space-md);">
             ${approvedCourses.length > 1 ? `
@@ -43,7 +43,7 @@ export async function renderSyllabus() {
               ${approvedCourses.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selectedCourseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
             </select>
             ` : ''}
-            ${canManageSubjects ? `<button class="btn btn-primary" id="add-subject-btn">+ Add Subject</button>` : ''}
+            ${canManageSubjects ? `<button class="btn btn-primary" id="add-subject-btn">+ Add Progress Update</button>` : ''}
           </div>
         </div>
 
@@ -239,7 +239,7 @@ function recalculatePoints(sIdx) {
 function showAddSubjectModal() {
   const content = `
     <div class="input-group" style="margin-bottom: 16px;">
-      <label>Subject Name</label>
+      <label>Progress Update Name</label>
       <input type="text" id="new-subject-name" class="input-field" placeholder="e.g., Digital Electronics" maxlength="80">
     </div>
     <div class="input-group" style="margin-bottom: 16px;">
@@ -247,12 +247,12 @@ function showAddSubjectModal() {
       <input type="color" id="new-subject-color" value="#818cf8" style="width: 60px; height: 36px; border: none; cursor: pointer; border-radius: 6px;">
     </div>
     <p style="font: var(--font-body-sm); color: var(--on-surface-variant); margin-top: 8px;">
-      Default activities will be added. Ask your admin to tailor them for this subject.
+      Default activities will be added. Ask your admin to tailor them.
     </p>
   `;
 
-  showModal('Add Subject', content, [
-    { id: 'save', label: 'Add Subject', class: 'btn-primary', handler: () => saveNewSubject() }
+  showModal('Add Progress Update', content, [
+    { id: 'save', label: 'Add Progress Update', class: 'btn-primary', handler: () => saveNewSubject() }
   ]);
 }
 

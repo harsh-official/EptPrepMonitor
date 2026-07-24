@@ -40,6 +40,7 @@ app.get('/api/me', protect, (req, res) => {
       email:    u.email,
       role:     u.role,
       rollNo:   u.rollNo,
+      phone:    u.phone,
       courseIds:u.courseIds,
       settings: u.settings,
       streak:   u.streak,

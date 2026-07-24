@@ -11,7 +11,7 @@ loadTheme();
 document.getElementById('app').innerHTML = `
   <div class="loading-screen">
     <div class="spinner"></div>
-    <p style="font: var(--font-body-md); color: var(--on-surface-variant);">Loading EPT Monitor...</p>
+    <p style="font: var(--font-body-md); color: var(--on-surface-variant);">Loading Mentorship...</p>
   </div>
 `;
 
