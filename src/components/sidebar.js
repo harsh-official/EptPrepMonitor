@@ -47,9 +47,12 @@ export function renderSidebar(activeItem = 'home') {
       <button class="mobile-menu-btn" id="sidebar-menu-btn" aria-label="Open menu" aria-expanded="false">
         <span></span><span></span><span></span>
       </button>
-      <a class="mobile-topbar-brand" href="${back}">
+      <a class="mobile-topbar-brand" href="#${isAdmin() ? '/admin' : '/home'}">
         <span class="mobile-topbar-logo">${logoImg('brand-logo-img')}</span>
         <span class="mobile-topbar-title">Mentorship</span>
+      </a>
+      <a class="mobile-topbar-back" href="${back}" aria-label="Back to ExamPrepTool">
+        <span aria-hidden="true">←</span> Back
       </a>
     </header>
 
@@ -95,6 +98,13 @@ export function initSidebarEvents() {
   const sidebar = document.getElementById('app-sidebar');
   const overlay = document.getElementById('sidebar-overlay');
   const btn = document.getElementById('sidebar-menu-btn');
+
+  // A fresh render always starts with the drawer closed — make sure no stale
+  // "open" state (e.g. from navigating via the top-bar logo) leaves the body
+  // scroll locked or the overlay eating taps.
+  document.body.classList.remove('drawer-open');
+  sidebar?.classList.remove('open');
+  overlay?.classList.remove('show');
 
   const close = () => {
     sidebar?.classList.remove('open');

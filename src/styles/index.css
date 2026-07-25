@@ -404,11 +404,14 @@ ul, ol { list-style: none; }
   right: 0;
   height: 56px;
   align-items: center;
-  gap: var(--space-md);
-  padding: 0 var(--space-md);
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
   background: var(--surface-container-low);
   border-bottom: 1px solid var(--outline-variant, rgba(70, 69, 85, 0.15));
-  z-index: 130;
+  z-index: 210;               /* above the drawer so the menu button is always tappable */
+  /* Extend under the notch/status bar on iOS. */
+  padding-top: env(safe-area-inset-top, 0);
+  height: calc(56px + env(safe-area-inset-top, 0));
 }
 
 .mobile-topbar-brand {
@@ -417,6 +420,8 @@ ul, ol { list-style: none; }
   gap: var(--space-sm);
   text-decoration: none;
   color: var(--on-surface);
+  flex: 1;
+  min-width: 0;
 }
 .mobile-topbar-logo {
   width: 30px;
@@ -432,7 +437,28 @@ ul, ol { list-style: none; }
 .mobile-topbar-title {
   font: var(--font-title-md);
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
+/* "Back to ExamPrepTool" affordance in the mobile top bar. */
+.mobile-topbar-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  color: var(--on-surface);
+  font: var(--font-label-md);
+  font-weight: 600;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-topbar-back:active { background: var(--surface-container-high, var(--surface-container)); }
 
 .mobile-menu-btn {
   display: inline-flex;
@@ -446,16 +472,23 @@ ul, ol { list-style: none; }
   background: transparent;
   cursor: pointer;
   border-radius: var(--radius-md);
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
 }
-.mobile-menu-btn:hover { background: var(--surface-container); }
+.mobile-menu-btn:active { background: var(--surface-container); }
 .mobile-menu-btn span {
   display: block;
   height: 2px;
   width: 100%;
   border-radius: 2px;
   background: var(--on-surface);
-  transition: transform var(--transition-fast), opacity var(--transition-fast);
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+  transform-origin: center;
 }
+/* Morph hamburger -> X when the drawer is open. */
+.mobile-menu-btn[aria-expanded="true"] span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.mobile-menu-btn[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.mobile-menu-btn[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
 .sidebar-overlay {
   display: none;
@@ -463,10 +496,15 @@ ul, ol { list-style: none; }
   inset: 0;
   background: rgba(0, 0, 0, 0.5);
   opacity: 0;
+  pointer-events: none;        /* CRITICAL: must not eat taps/scroll while hidden */
   transition: opacity var(--transition-normal);
-  z-index: 140;
+  z-index: 190;
+  -webkit-tap-highlight-color: transparent;
 }
-.sidebar-overlay.show { opacity: 1; }
+.sidebar-overlay.show {
+  opacity: 1;
+  pointer-events: auto;
+}
 body.drawer-open { overflow: hidden; }
 
 /* ============================================================
@@ -2434,12 +2472,15 @@ body.drawer-open { overflow: hidden; }
   .sidebar-overlay { display: block; }
 
   .sidebar {
-    width: min(80vw, 300px);
-    padding: var(--space-lg) var(--space-md);
+    width: min(84vw, 300px);
+    /* Clear the fixed top bar so the drawer's own brand isn't hidden under it. */
+    padding: calc(56px + env(safe-area-inset-top, 0) + var(--space-md)) var(--space-md) var(--space-lg);
     transform: translateX(-100%);
-    transition: transform var(--transition-normal);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    will-change: transform;
     box-shadow: none;
-    z-index: 200;
+    z-index: 200;               /* above overlay (190), below top bar (210) */
+    -webkit-overflow-scrolling: touch;
   }
   .sidebar.open {
     transform: translateX(0);
@@ -2455,7 +2496,7 @@ body.drawer-open { overflow: hidden; }
     margin-left: 0;
     max-width: 100vw;
     width: 100%;
-    padding: calc(56px + var(--space-md)) var(--space-md) var(--space-lg);
+    padding: calc(56px + env(safe-area-inset-top, 0) + var(--space-md)) var(--space-md) var(--space-lg);
   }
 
   .stat-cards { grid-template-columns: repeat(2, 1fr); }
@@ -2474,6 +2515,9 @@ body.drawer-open { overflow: hidden; }
   .student-info-stats { justify-content: center; }
   .faculty-actions { flex-wrap: wrap; }
   .h-progress-label { width: 70px; }
+  /* Wide tables scroll horizontally inside their card instead of squishing. */
+  .data-table { min-width: 560px; }
+  .card { -webkit-overflow-scrolling: touch; }
 }
 
 @media (max-width: 560px) {
