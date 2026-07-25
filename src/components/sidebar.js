@@ -2,9 +2,9 @@
 import { getCurrentUserData, isAdmin } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
 
-// EPT brand logo. Swap this URL for the canonical hosted logo if it changes.
-// If the image fails to load we fall back to a small "EPT" text badge.
-const EPT_LOGO_URL = 'https://exampreptool.com/logo.png';
+// EPT brand logo (the real asset served by the parent site).
+// If the image ever fails to load we fall back to a small "EPT" text badge.
+const EPT_LOGO_URL = 'https://exampreptool.com/img/logo.png';
 
 // Where the "Back" link and the brand/logo click should send the user.
 // Admin → parent admin dashboard; students → the course-subscription page.
