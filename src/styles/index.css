@@ -2520,6 +2520,64 @@ body.drawer-open { overflow: hidden; }
   .card { -webkit-overflow-scrolling: touch; }
 }
 
+/* ============================================================
+   MOBILE HARDENING — nothing runs off-screen, everything reflows
+   ============================================================ */
+@media (max-width: 900px) {
+  /* Belt-and-braces overflow containment. */
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .app-layout, .main-content, main { max-width: 100vw; }
+  .main-content img, .main-content svg, .main-content video { max-width: 100%; height: auto; }
+
+  /* Every header / control / action row wraps instead of overflowing. */
+  .page-header,
+  .section-header,
+  .admin-section-header,
+  .card-header,
+  .table-controls,
+  .table-controls .sort-controls,
+  .table-controls .pagination-controls,
+  .course-switcher,
+  .student-info-header,
+  .faculty-actions,
+  .modal-actions { flex-wrap: wrap; }
+
+  /* Let text-bearing flex children shrink + ellipsis rather than push width. */
+  .card-header,
+  .admin-course-header,
+  .admin-subject-header,
+  .enrollment-item,
+  .settings-label { min-width: 0; }
+
+  /* Form controls become fluid; overrides fixed inline pixel widths. */
+  .input-field { max-width: 100%; }
+  select.input-field { width: 100%; max-width: 100%; }
+  .table-controls .input-field,
+  .table-controls select { width: 100% !important; max-width: none; }
+  .pagination-controls { justify-content: space-between; width: 100%; }
+
+  /* Section-level dropdowns (course / subject pickers) span the row. */
+  .section-header select,
+  .page-header select { width: 100%; max-width: 100%; }
+
+  /* Cards never exceed the viewport; wide tables scroll inside them. */
+  .card, .admin-section, .settings-section { max-width: 100%; }
+
+  /* Modals fit the screen and scroll if tall. */
+  .modal {
+    width: calc(100vw - 24px);
+    max-width: 100%;
+    max-height: 88vh;
+    overflow-y: auto;
+  }
+  .modal-actions { gap: var(--space-sm); }
+  .modal-actions .btn { flex: 1 1 auto; }
+
+  /* Comfortable tap targets. */
+  .btn { min-height: 40px; }
+  .sidebar-nav-item { min-height: 44px; }
+}
+
 @media (max-width: 560px) {
   .stat-cards { grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
   .stat-card { padding: var(--space-md); }

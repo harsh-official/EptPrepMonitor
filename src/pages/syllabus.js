@@ -37,7 +37,7 @@ export async function renderSyllabus() {
             <h1 class="page-title">Progress Updates</h1>
             <p class="page-subtitle">Track your preparation progress, update by update</p>
           </div>
-          <div style="display:flex;align-items:center;gap:var(--space-md);">
+          <div style="display:flex;align-items:center;gap:var(--space-md);flex-wrap:wrap;">
             ${approvedCourses.length > 1 ? `
             <select id="syllabus-course-select" class="input-field" style="width:180px;">
               ${approvedCourses.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selectedCourseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
