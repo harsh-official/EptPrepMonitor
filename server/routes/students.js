@@ -69,12 +69,15 @@ router.get('/', requireRole('admin'), async (req, res) => {
 
 // GET /api/students/rankings?courseId=  — accessible to any authenticated user.
 // Returns one row per (student × course) with totalPoints, progress%, course, streak.
-router.get('/rankings', async (req, res) => {
-  const courseId = req.query.courseId;
-  const cacheKey = `rankings:${courseId || 'all'}`;
-  const cached = getCachedResponse(cacheKey);
-  if (cached) return res.json(cached);
-
+//
+// Two response shapes:
+//   • no `limit`  → the full sorted array (admin/global dashboards need every row).
+//   • `limit=N`   → a compact { top:[N rows], me, myRank, total } object so a
+//                   student page never has to download the whole roster (which
+//                   is what made the Stats page hang for large courses).
+// The expensive aggregation is computed once and cached under the base key;
+// the compact slice is derived per-request (no per-student cache growth).
+async function computeRankings(courseId) {
   // Load courses + per-course max-points from CourseSubject templates.
   const allCourses = await Course.find().lean();
   const courseById = new Map(allCourses.map(c => [String(c._id), c]));
@@ -91,7 +94,7 @@ router.get('/rankings', async (req, res) => {
   const enrollments = await Enrollment.find(enrollFilter).lean();
   const studentIds = [...new Set(enrollments.map(e => String(e.studentId)))];
 
-  if (studentIds.length === 0) return res.json([]);
+  if (studentIds.length === 0) return [];
 
   const students = await User.find({ _id: { $in: studentIds }, role: 'student' })
     .select('-password').lean();
@@ -142,22 +145,39 @@ router.get('/rankings', async (req, res) => {
   }).filter(Boolean);
 
   result.sort((a, b) => b.totalPoints - a.totalPoints);
-  setCachedResponse(cacheKey, result);
-  res.json(result);
+  return result;
+}
+
+router.get('/rankings', async (req, res) => {
+  const courseId = req.query.courseId;
+  const cacheKey = `rankings:${courseId || 'all'}`;
+  let result = getCachedResponse(cacheKey);
+  if (!result) {
+    result = await computeRankings(courseId);
+    setCachedResponse(cacheKey, result);
+  }
+
+  const limit = parseInt(req.query.limit);
+  if (Number.isFinite(limit) && limit > 0) {
+    const meId = req.query.meId ? String(req.query.meId) : '';
+    const myIdx = meId ? result.findIndex(r => r.id === meId) : -1;
+    return res.json({
+      top:    result.slice(0, limit),
+      me:     myIdx >= limit ? result[myIdx] : null,
+      myRank: myIdx >= 0 ? myIdx + 1 : 0,
+      total:  result.length,
+    });
+  }
+  return res.json(result);
 });
 
 // GET /api/students/subject-rankings/:subjectId
 // Accepts either a Subject doc id OR a CourseSubject template id, and returns
 // all students' progress on the matching (courseId, name) subject.
-router.get('/subject-rankings/:subjectId', async (req, res) => {
-  const subjectId = req.params.subjectId;
-  const cacheKey = `subj-rank:${subjectId}`;
-  const cached = getCachedResponse(cacheKey);
-  if (cached) return res.json(cached);
-
+async function computeSubjectRankings(subjectId) {
   let ref = await Subject.findById(subjectId).lean().catch(() => null);
   if (!ref) ref = await CourseSubject.findById(subjectId).lean().catch(() => null);
-  if (!ref) return res.json([]);
+  if (!ref) return [];
   const peers = await Subject.find({
     courseId: ref.courseId,
     name:     ref.name,
@@ -184,8 +204,30 @@ router.get('/subject-rankings/:subjectId', async (req, res) => {
     };
   });
   result.sort((a, b) => b.subjectTotal - a.subjectTotal);
-  setCachedResponse(cacheKey, result);
-  res.json(result);
+  return result;
+}
+
+router.get('/subject-rankings/:subjectId', async (req, res) => {
+  const subjectId = req.params.subjectId;
+  const cacheKey = `subj-rank:${subjectId}`;
+  let result = getCachedResponse(cacheKey);
+  if (!result) {
+    result = await computeSubjectRankings(subjectId);
+    setCachedResponse(cacheKey, result);
+  }
+
+  const limit = parseInt(req.query.limit);
+  if (Number.isFinite(limit) && limit > 0) {
+    const meId = req.query.meId ? String(req.query.meId) : '';
+    const myIdx = meId ? result.findIndex(r => r.id === meId) : -1;
+    return res.json({
+      top:    result.slice(0, limit),
+      me:     myIdx >= limit ? result[myIdx] : null,
+      myRank: myIdx >= 0 ? myIdx + 1 : 0,
+      total:  result.length,
+    });
+  }
+  return res.json(result);
 });
 
 // GET /api/students/:id  (faculty/admin)

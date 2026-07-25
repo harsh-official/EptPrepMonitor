@@ -337,14 +337,25 @@ export async function getSubjectById(subjectId) {
   catch { return null; }
 }
 
-export async function getStudentSubjectRankings(subjectId) {
+// Pass { limit, meId } to get a compact { top, me, myRank, total } payload
+// instead of the full array — used by student pages so they never download the
+// whole roster. Called without options, both still return the full array.
+export async function getStudentSubjectRankings(subjectId, { limit, meId } = {}) {
   if (!subjectId) return [];
-  return _cachedGet(`/students/subject-rankings/${subjectId}`, TTL_LONG);
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', String(limit));
+  if (meId)          params.set('meId', meId);
+  const qs = params.toString();
+  return _cachedGet(`/students/subject-rankings/${subjectId}${qs ? `?${qs}` : ''}`, TTL_LONG);
 }
 
-export async function getGlobalRankings(courseId) {
-  const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
-  return _cachedGet(`/students/rankings${qs}`, TTL_LONG);
+export async function getGlobalRankings(courseId, { limit, meId } = {}) {
+  const params = new URLSearchParams();
+  if (courseId) params.set('courseId', courseId);
+  if (limit != null) params.set('limit', String(limit));
+  if (meId)          params.set('meId', meId);
+  const qs = params.toString();
+  return _cachedGet(`/students/rankings${qs ? `?${qs}` : ''}`, TTL_LONG);
 }
 
 

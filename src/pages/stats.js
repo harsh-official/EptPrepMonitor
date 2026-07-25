@@ -10,21 +10,26 @@ export async function renderStats() {
   const app = document.getElementById('app');
   const user = getCurrentUserData();
 
-  let approvedCourses, subjects, students;
+  let approvedCourses, subjects, rankingRes;
   try {
     // Load enrolled courses
     approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
     if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
 
-    // Parallel fetches: subjects + course-scoped rankings + first subject ranking
-    [subjects, students] = await Promise.all([
+    // Parallel fetches: the student's own subjects + a compact top-10 ranking
+    // slice (server computes the rank; we never download the whole roster).
+    [subjects, rankingRes] = await Promise.all([
       getUserSubjects(user?.id || 'demo', selectedCourseId),
-      selectedCourseId ? getGlobalRankings(selectedCourseId) : Promise.resolve([]),
+      selectedCourseId
+        ? getGlobalRankings(selectedCourseId, { limit: 10, meId: user?.id })
+        : Promise.resolve({ top: [], me: null, myRank: 0, total: 0 }),
     ]);
   } catch (err) {
     console.error('Stats page load error:', err);
     return;
   }
+  const students = rankingRes.top || [];
+  const totalStudents = rankingRes.total || students.length;
   const { completed: subjectsCompleted, total: subjectsTotal } = countCompletedSubjects(subjects);
   const streak = Number(user?.streak?.current) || 0;
   const longestStreak = Number(user?.streak?.longest) || 0;
@@ -35,8 +40,7 @@ export async function renderStats() {
   const userCourseId = selectedCourseId || user?.courseId || '';
   const selectedCourseObj = approvedCourses.find(c => c.id === userCourseId);
   const userCourse = selectedCourseObj?.name || 'Your course';
-  const myIdx = students.findIndex(s => s.id === user?.id);
-  const myRank = myIdx >= 0 ? myIdx + 1 : 0;
+  const myRank = rankingRes.myRank || 0;
 
   // Compute course max-points from this student's subject set (assumes templates are uniform).
   const courseMaxPoints = subjects.reduce((sum, s) => sum + getSubjectMaxPoints(s), 0);
@@ -101,7 +105,7 @@ export async function renderStats() {
             <div class="stat-card-icon">\uD83C\uDFC6</div>
             <div class="stat-card-value">${myRank > 0 ? '#' + myRank : 'N/A'}</div>
             <div class="stat-card-label">Your Rank</div>
-            <div style="font: var(--font-label-sm); color: var(--on-surface-variant); margin-top: 4px;">out of ${students.length} students</div>
+            <div style="font: var(--font-label-sm); color: var(--on-surface-variant); margin-top: 4px;">out of ${totalStudents} students</div>
           </div>
         </div>
 
@@ -251,12 +255,11 @@ export async function renderStats() {
       </tr>
     `;
 
-    const ranked = await getStudentSubjectRankings(subjectId);
+    const rankRes = await getStudentSubjectRankings(subjectId, { limit: 10, meId: user?.id });
     const myId = user?.id;
-    const myIdx = ranked.findIndex(s => s.id === myId);
-
-    const top10 = ranked.slice(0, 10);
-    const showMe = myIdx >= 10 ? ranked[myIdx] : null;
+    const top10 = rankRes.top || [];
+    const showMe = rankRes.me || null;
+    const myRankSub = rankRes.myRank || 0;
 
     const renderCells = (s) => activities.map(a =>
       `<td>${Number(s.activityPoints?.[a.id]) || 0}/${Number(a.max) || 0}</td>`
@@ -279,7 +282,7 @@ export async function renderStats() {
       </tr>
     `).join('') + (showMe ? `
       <tr class="highlight" style="border-top: 2px solid var(--primary);">
-        <td><span style="padding-left: 8px;">${myIdx + 1}</span></td>
+        <td><span style="padding-left: 8px;">${myRankSub}</span></td>
         <td>
           <div style="display: flex; align-items: center; gap: 10px;">
             <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.7rem;">${escapeHtml(getInitials(showMe.name || ''))}</div>
