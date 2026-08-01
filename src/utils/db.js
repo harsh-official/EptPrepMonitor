@@ -286,6 +286,13 @@ export async function saveCourse(course) {
   if (!_isAdmin()) return _denied();
   const result = await api.post('/courses', course);
   _invalidate('/courses');
+  // A default-activity edit is pushed down to every subject in the course, so
+  // any cached subject list is now stale.
+  if (course?.defaultActivities) {
+    _invalidate('/course-subjects');
+    _invalidate('/subjects');
+    _invalidate('/students');
+  }
   return result;
 }
 

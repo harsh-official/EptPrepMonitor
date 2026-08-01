@@ -6,7 +6,7 @@ import {
   getStudentEnrollments, requestEnrollment,
   getAllStudents, saveCourse, getDefaultActivities
 } from '../utils/db.js';
-import { showToast, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
+import { showToast, showModal, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
 
 // Admin "default activities per course" editor state (module-scoped so the
 // event handlers can mutate the working list between re-renders).
@@ -271,7 +271,8 @@ async function renderAdminSettings(user, settings, currentTheme, allCourses) {
     <div class="settings-section">
       <h3 class="settings-section-title">Default Activities per Course</h3>
       <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-bottom:var(--space-md);">
-        New subjects added to a course start from this activity template. Leave it empty to fall back to the global default set.
+        This activity template applies to <strong>every subject in the course</strong> — existing subjects and student copies are
+        updated when you save, and new subjects start from it. Points already scored are kept for activities that stay.
       </div>
       ${allCourses.length === 0 ? `
         <div style="font:var(--font-body-md);color:var(--on-surface-variant);">Create a course first to configure its default activities.</div>
@@ -405,7 +406,7 @@ function initAdminEvents() {
       renderDaEditor();
     });
     document.getElementById('da-add-btn')?.addEventListener('click', () => {
-      daActivities.push({ label: '', max: 10 });
+      daActivities.push({ id: '', label: '', max: 10 });
       renderDaEditor();
     });
     document.getElementById('da-save-btn')?.addEventListener('click', saveDefaultActivities);
@@ -417,14 +418,16 @@ function initAdminEvents() {
 function daTemplateFor(courseId) {
   const c = adminCourses.find(x => x.id === courseId);
   const list = (c?.defaultActivities?.length ? c.defaultActivities : getDefaultActivities());
-  return list.map(a => ({ label: a.label || '', max: Number(a.max) || 1 }));
+  // Carry the existing id through the editor: propagation matches activities by
+  // id, so keeping it means renaming a label preserves students' points.
+  return list.map(a => ({ id: a.id || '', label: a.label || '', max: Number(a.max) || 1 }));
 }
 
 function renderDaEditor() {
   const box = document.getElementById('da-editor');
   if (!box) return;
   box.innerHTML = daActivities.length === 0
-    ? `<div style="font:var(--font-label-sm);color:var(--on-surface-variant);padding:var(--space-sm) 0;">No activities — new subjects in this course will use the global default set.</div>`
+    ? `<div style="font:var(--font-label-sm);color:var(--on-surface-variant);padding:var(--space-sm) 0;">No activities yet — add at least one before saving.</div>`
     : daActivities.map((a, i) => `
       <div class="da-row" style="display:flex;gap:var(--space-sm);align-items:center;margin-bottom:var(--space-sm);">
         <input type="text" class="input-field da-label" data-idx="${i}" value="${escapeHtml(a.label)}" placeholder="Activity label" maxlength="60" style="flex:1;min-width:0;">
@@ -458,8 +461,41 @@ async function saveDefaultActivities() {
     const max = Number(a.max);
     if (!label) { showToast('Every activity needs a label', 'error'); return; }
     if (!Number.isFinite(max) || max < 1 || max > 100) { showToast('Max points must be between 1 and 100', 'error'); return; }
-    cleaned.push({ label, max: Math.round(max) });
+    cleaned.push({ ...(a.id ? { id: a.id } : {}), label, max: Math.round(max) });
   }
+  if (cleaned.length === 0) { showToast('Add at least one activity', 'error'); return; }
+
+  const previous = (course.defaultActivities?.length ? course.defaultActivities : getDefaultActivities());
+  const removed = previous.filter(p => p.id && !cleaned.some(c => c.id === p.id));
+  const lowered = cleaned.filter(c => {
+    const before = previous.find(p => p.id === c.id);
+    return before && c.max < Number(before.max);
+  });
+
+  const warnings = [
+    ...removed.map(a => `“${escapeHtml(a.label)}” will be removed from every subject, along with the points students scored in it.`),
+    ...lowered.map(a => `“${escapeHtml(a.label)}” drops to ${a.max} points — students above that are capped.`),
+  ];
+
+  showModal(
+    `Apply to all subjects in ${course.name}?`,
+    `<div style="font:var(--font-body-md);color:var(--on-surface-variant);">
+       This replaces the activity list on <strong>every subject in this course</strong> — the course
+       templates and each student's copy. Points already scored are kept for activities that stay.
+     </div>
+     ${warnings.length ? `<ul style="margin:var(--space-md) 0 0;padding-left:var(--space-lg);font:var(--font-label-sm);color:var(--danger);">
+       ${warnings.map(w => `<li style="margin-bottom:var(--space-xs);">${w}</li>`).join('')}
+     </ul>` : ''}`,
+    [
+      { id: 'cancel', label: 'Cancel', class: 'btn-secondary' },
+      { id: 'apply', label: 'Apply to all', class: 'btn-primary', handler: () => applyDefaultActivities(course, cleaned) },
+    ]
+  );
+}
+
+async function applyDefaultActivities(course, cleaned) {
+  const btn = document.getElementById('da-save-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Applying…'; }
 
   const res = await saveCourse({
     id: course.id,
@@ -468,9 +504,21 @@ async function saveDefaultActivities() {
     threshold: Number(course.threshold) || 100,
     defaultActivities: cleaned,
   });
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Save Default Activities'; }
+
   if (res?.success) {
-    course.defaultActivities = cleaned.length ? cleaned : undefined;
-    showToast('Default activities saved', 'success');
+    // Re-read the course so the editor picks up the ids the server assigned to
+    // new activities — the next save then matches them instead of re-slugging.
+    course.defaultActivities = cleaned;
+    const fresh = (await getCourses()).find(c => c.id === course.id);
+    if (fresh) Object.assign(course, fresh);
+    if (daCourseId === course.id) {
+      daActivities = daTemplateFor(course.id);
+      renderDaEditor();
+    }
+    const n = Number(res?.propagated?.subjects) || 0;
+    showToast(n > 0 ? `Applied to ${n} subject${n === 1 ? '' : 's'} in ${course.name}` : 'Default activities saved', 'success');
   } else {
     showToast(res?.error || 'Could not save default activities', 'error');
   }

@@ -3,6 +3,8 @@ import request from 'supertest';
 import app from '../app.js';
 import { connectTestDB, clearTestDB, closeTestDB } from './setup.js';
 import { makeAuthedUser } from './helpers.js';
+import mongoose from 'mongoose';
+import Subject from '../models/Subject.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
@@ -150,5 +152,32 @@ describe('Subject activity management', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ label: 'Mock Test', max: 5 });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('POST /api/course-subjects — edits reach existing student copies', () => {
+  it('updates an enrolled student\'s subject while keeping earned points', async () => {
+    const { token: adminToken } = await makeAuthedUser({ role: 'admin', email: 'admin2@example.com' });
+    const { id: studentId } = await makeAuthedUser({ role: 'student', email: 'stu2@example.com' });
+    const courseId = new mongoose.Types.ObjectId().toString();
+
+    await Subject.create({
+      userId: studentId, courseId, name: 'Networks',
+      activities: [{ id: 'lecture', label: 'Lecture', max: 10, value: 6 }],
+    });
+
+    const res = await request(app).post('/api/course-subjects')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Networks', courseId,
+        activities: [
+          { id: 'lecture', label: 'Lecture', max: 10 },
+          { id: 'mock',    label: 'Mock',    max: 5  },
+        ],
+      });
+    expect(res.status).toBe(200);
+
+    const sub = await Subject.findOne({ courseId, name: 'Networks' }).lean();
+    expect(sub.activities.map(a => [a.id, a.value])).toEqual([['lecture', 6], ['mock', 0]]);
   });
 });

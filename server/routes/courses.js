@@ -1,6 +1,9 @@
 import express from 'express';
 import Course from '../models/Course.js';
 import { protect, requireRole } from '../middleware/auth.js';
+import { clearCourseSubjectCache } from './courseSubjects.js';
+import { invalidateRankingsCache } from './students.js';
+import { propagateCourseActivities } from '../services/activityPropagation.js';
 
 const router = express.Router();
 
@@ -70,8 +73,19 @@ router.post('/', requireRole('admin'), async (req, res) => {
         ...(defaultActivities && defaultActivities.length ? { defaultActivities } : {}),
       });
     }
+
+    // The template is not just for future subjects — pushing it down keeps
+    // every existing subject in the course on the same activity set.
+    let propagated;
+    if (defaultActivities && defaultActivities.length) {
+      propagated = await propagateCourseActivities(String(course._id), defaultActivities);
+      // Rankings embed per-activity points, so their cache is stale now too.
+      clearCourseSubjectCache();
+      invalidateRankingsCache();
+    }
+
     clearCache();
-    res.json({ success: true, id: String(course._id) });
+    res.json({ success: true, id: String(course._id), ...(propagated ? { propagated } : {}) });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
