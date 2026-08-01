@@ -4,6 +4,8 @@ import CourseSubject from '../models/CourseSubject.js';
 import Subject from '../models/Subject.js';
 import Enrollment from '../models/Enrollment.js';
 import { protect, requireRole } from '../middleware/auth.js';
+import { propagateSubjectActivities } from '../services/activityPropagation.js';
+import { invalidateRankingsCache } from './students.js';
 
 const router = express.Router();
 router.use(protect);
@@ -19,6 +21,10 @@ function getCached(key) {
 }
 function setCache(key, data) { _cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL }); }
 function clearCache() { _cache.clear(); }
+
+// Exported so other routes that mutate course subjects (e.g. a course's
+// default-activity template) can drop this cache too.
+export { clearCache as clearCourseSubjectCache };
 
 function safe(t) {
   const obj = t.toObject ? t.toObject() : { ...t };
@@ -63,9 +69,18 @@ router.post('/', requireRole('admin'), async (req, res) => {
       template = await CourseSubject.create({ name, color, courseId, activities });
     }
 
+    // Students who already have this subject keep their copy — refresh its
+    // activity list so an admin edit isn't invisible to them. Earned points
+    // survive for activities whose id is unchanged.
+    if (Array.isArray(activities) && activities.length) {
+      await propagateSubjectActivities(courseId, name, activities);
+      invalidateRankingsCache();
+    }
+
     // Propagate to all enrolled students who don't have this subject yet.
     // Enrollment.courseId is an ObjectId; skip propagation for non-ObjectId courseIds.
     if (!mongoose.isValidObjectId(courseId)) {
+      clearCache();
       return res.json({ success: true, id: String(template._id) });
     }
     const enrolled = await Enrollment.find({ courseId, status: 'approved' }).select('studentId');
