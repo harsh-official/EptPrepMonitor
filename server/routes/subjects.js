@@ -4,6 +4,7 @@ import Subject from '../models/Subject.js';
 import CourseSubject from '../models/CourseSubject.js';
 import Enrollment from '../models/Enrollment.js';
 import { protect, requireRole } from '../middleware/auth.js';
+import { ah } from '../middleware/asyncHandler.js';
 
 const router = express.Router();
 router.use(protect);
@@ -53,7 +54,7 @@ function safe(s) {
 }
 
 // GET /api/subjects?courseId=...
-router.get('/', async (req, res) => {
+router.get('/', ah(async (req, res) => {
   const filter = { userId: req.user._id };
   if (req.query.courseId) filter.courseId = req.query.courseId;
   if (req.user.role === 'student') {
@@ -61,7 +62,7 @@ router.get('/', async (req, res) => {
   }
   const subjects = await Subject.find(filter).lean();
   res.json(subjects.map(s => ({ id: String(s._id), ...s, _id: undefined, __v: undefined, userId: undefined })));
-});
+}));
 
 // POST /api/subjects  (create or update)
 router.post('/', async (req, res) => {

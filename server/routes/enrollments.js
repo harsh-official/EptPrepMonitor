@@ -1,7 +1,9 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import Enrollment from '../models/Enrollment.js';
 import Course from '../models/Course.js';
-import { protect, requireRole } from '../middleware/auth.js';
+import { protect } from '../middleware/auth.js';
+import { ah } from '../middleware/asyncHandler.js';
 
 const router = express.Router();
 router.use(protect);
@@ -9,22 +11,31 @@ router.use(protect);
 function safe(e) {
   const obj = e.toObject ? e.toObject() : { ...e };
   const { _id, __v, ...rest } = obj;
+  // Spread first: the ObjectId fields in `rest` would otherwise overwrite the
+  // string versions below and undo the conversion.
   return {
+    ...rest,
     id: String(_id),
     studentId: String(rest.studentId),
     courseId:  String(rest.courseId),
     resolvedBy: rest.resolvedBy ? String(rest.resolvedBy) : null,
-    ...rest,
   };
 }
 
 // GET /api/enrollments?studentId=&courseId=&status=
-router.get('/', async (req, res) => {
+router.get('/', ah(async (req, res) => {
   const filter = {};
-  if (req.user.role === 'student') filter.studentId = req.user._id;
-  if (req.query.studentId) filter.studentId = req.query.studentId;
-  if (req.query.courseId)  filter.courseId  = req.query.courseId;
-  if (req.query.status)    filter.status    = req.query.status;
+  if (req.query.courseId && mongoose.isValidObjectId(req.query.courseId)) {
+    filter.courseId = req.query.courseId;
+  }
+  if (req.query.status) filter.status = req.query.status;
+  // Apply the ownership guard LAST. It used to come first, so a student could
+  // pass ?studentId=<someone else> and read another student's enrollments.
+  if (req.user.role === 'student') {
+    filter.studentId = req.user._id;
+  } else if (req.query.studentId && mongoose.isValidObjectId(req.query.studentId)) {
+    filter.studentId = req.query.studentId;
+  }
   const enrollments = await Enrollment.find(filter).sort({ requestedAt: -1 }).lean();
   res.json(enrollments.map(e => ({
     id: String(e._id),
@@ -35,7 +46,7 @@ router.get('/', async (req, res) => {
     resolvedAt:  e.resolvedAt,
     resolvedBy:  e.resolvedBy ? String(e.resolvedBy) : null,
   })));
-});
+}));
 
 // POST /api/enrollments/request — auto-approves every course for the student.
 router.post('/request', async (req, res) => {

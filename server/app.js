@@ -62,6 +62,10 @@ app.use('/api/enrollments', enrollmentRoutes);
 app.use('/api/students',    studentRoutes);
 app.use('/api/users',       userRoutes);
 
+// Unknown API paths must not fall through to the SPA catch-all below —
+// the client would get index.html with a 200 and fail parsing it as JSON.
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+
 // Serve built frontend in production
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir   = path.join(__dirname, '..', 'dist');

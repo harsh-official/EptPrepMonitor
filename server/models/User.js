@@ -17,6 +17,12 @@ const userSchema = new mongoose.Schema({
     reminderTime:    { type: String, default: '08:00' },
     streakAlert:     { type: Boolean, default: true },
     weeklyReport:    { type: Boolean, default: true },
+    // The settings page has always written these three, but they were missing
+    // here — strict mode dropped them on save, so the study-time dropdown and
+    // both admin toggles silently reverted on every reload.
+    preferredTime:   { type: String, default: 'morning' },
+    adminDigest:     { type: Boolean, default: true },
+    errorReports:    { type: Boolean, default: true },
   },
   streak: {
     current:    { type: Number, default: 0 },

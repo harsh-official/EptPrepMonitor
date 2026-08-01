@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
+import { ah } from './asyncHandler.js';
 
 // ── Auth user cache — avoids 2-3 MongoDB Atlas roundtrips per request ──
 const _userCache    = new Map();
@@ -24,7 +25,7 @@ function mapRole(claims, headers) {
   return 'student';
 }
 
-export async function protect(req, res, next) {
+async function protectInner(req, res, next) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Not authenticated' });
@@ -38,8 +39,12 @@ export async function protect(req, res, next) {
     return res.status(401).json({ error: 'Invalid token' });
   }
   if (!claims.id) return res.status(401).json({ error: 'Token missing user id' });
-  if (claims.exp && claims.exp * 1000 < Date.now() && claims.exp < 1e12) {
-    return res.status(401).json({ error: 'Token expired' });
+  // exp is seconds by the spec, but some issuers emit milliseconds. Normalise
+  // instead of skipping the check — the old guard bailed out on ms timestamps,
+  // so those tokens never expired at all.
+  if (claims.exp) {
+    const expMs = claims.exp < 1e12 ? claims.exp * 1000 : claims.exp;
+    if (expMs < Date.now()) return res.status(401).json({ error: 'Token expired' });
   }
 
   const role = mapRole(claims, req.headers);
@@ -97,6 +102,15 @@ export async function protect(req, res, next) {
   next();
 }
 
+export const protect = ah(protectInner);
+
+// Drop a user from the auth cache after their row changes, so /api/me doesn't
+// serve the pre-edit name or settings for the rest of the TTL.
+export function invalidateUserCache(parentId) {
+  if (parentId) _userCache.delete(String(parentId));
+  else _userCache.clear();
+}
+
 const DEFAULT_COURSE_NAME = 'GATE CS';
 
 async function autoEnrollDefault(userId) {
@@ -107,18 +121,29 @@ async function autoEnrollDefault(userId) {
   }).select('_id').lean();
   if (!course) return;
 
-  const exists = await Enrollment.findOne({ studentId: userId, courseId: course._id }).select('_id').lean();
-  if (exists) return;
-
+  // A single page load fires several API calls at once, and each one runs this.
+  // find-then-create let them all miss and all insert — one student ended up
+  // with three enrollment rows, so they appeared three times in the rankings.
+  // A single upsert collapses the race into one row.
   const now = new Date();
-  await Enrollment.create({
-    studentId: userId,
-    courseId: course._id,
-    status: 'approved',
-    requestedAt: now,
-    resolvedAt: now,
-    resolvedBy: userId,
-  });
+  try {
+    await Enrollment.updateOne(
+      { studentId: userId, courseId: course._id },
+      { $setOnInsert: {
+          studentId: userId,
+          courseId: course._id,
+          status: 'approved',
+          requestedAt: now,
+          resolvedAt: now,
+          resolvedBy: userId,
+      } },
+      { upsert: true },
+    );
+  } catch (err) {
+    // The unique index rejected a concurrent insert — the row exists, which is
+    // all we wanted. Anything else is a real failure.
+    if (err?.code !== 11000) throw err;
+  }
 }
 
 export function requireRole(...roles) {

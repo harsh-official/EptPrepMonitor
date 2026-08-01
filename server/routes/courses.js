@@ -1,6 +1,7 @@
 import express from 'express';
 import Course from '../models/Course.js';
 import { protect, requireRole } from '../middleware/auth.js';
+import { ah } from '../middleware/asyncHandler.js';
 import { clearCourseSubjectCache } from './courseSubjects.js';
 import { invalidateRankingsCache } from './students.js';
 import { propagateCourseActivities } from '../services/activityPropagation.js';
@@ -19,15 +20,17 @@ function getCached(key) {
 function setCache(key, data) { _cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL }); }
 function clearCache() { _cache.clear(); }
 
+export { clearCache as clearCourseCache };
+
 // GET /api/courses  — PUBLIC (used on signup to populate course dropdown)
-router.get('/', async (req, res) => {
+router.get('/', ah(async (req, res) => {
   const cached = getCached('courses');
   if (cached) return res.json(cached);
   const courses = await Course.find().sort({ name: 1 }).lean();
   const result = courses.map(c => ({ id: String(c._id), ...c, _id: undefined, __v: undefined }));
   setCache('courses', result);
   res.json(result);
-});
+}));
 
 // All write routes below require auth + admin role
 router.use(protect);
@@ -96,11 +99,11 @@ router.post('/', requireRole('admin'), async (req, res) => {
 });
 
 // DELETE /api/courses/:id  (admin)
-router.delete('/:id', requireRole('admin'), async (req, res) => {
+router.delete('/:id', requireRole('admin'), ah(async (req, res) => {
   await Course.findByIdAndDelete(req.params.id);
   clearCache();
   res.json({ success: true });
-});
+}));
 
 export default router;
 

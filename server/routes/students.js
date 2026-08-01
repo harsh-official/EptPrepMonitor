@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Subject from '../models/Subject.js';
 import StudyPlan from '../models/StudyPlan.js';
@@ -6,6 +7,7 @@ import Enrollment from '../models/Enrollment.js';
 import Course from '../models/Course.js';
 import CourseSubject from '../models/CourseSubject.js';
 import { protect, requireRole } from '../middleware/auth.js';
+import { ah, escapeRegex } from '../middleware/asyncHandler.js';
 
 const router = express.Router();
 router.use(protect);
@@ -41,7 +43,7 @@ function safeDoc(d) {
 }
 
 // GET /api/students?search=&courseId=  (faculty/admin)
-router.get('/', requireRole('admin'), async (req, res) => {
+router.get('/', requireRole('admin'), ah(async (req, res) => {
   const { search, courseId } = req.query;
   const cacheKey = `students:${search || ''}:${courseId || ''}`;
   const cached = getCachedResponse(cacheKey);
@@ -49,11 +51,14 @@ router.get('/', requireRole('admin'), async (req, res) => {
 
   const filter = { role: 'student' };
   if (search) {
+    // Unescaped, a search for "(" or "C++" is an invalid pattern and the query
+    // throws instead of returning no matches.
+    const term = escapeRegex(search);
     filter.$or = [
-      { name:   { $regex: search, $options: 'i' } },
-      { rollNo: { $regex: search, $options: 'i' } },
-      { email:  { $regex: search, $options: 'i' } },
-      { phone:  { $regex: search, $options: 'i' } },
+      { name:   { $regex: term, $options: 'i' } },
+      { rollNo: { $regex: term, $options: 'i' } },
+      { email:  { $regex: term, $options: 'i' } },
+      { phone:  { $regex: term, $options: 'i' } },
     ];
   }
   let students = await User.find(filter).select('-password').sort({ name: 1 });
@@ -65,7 +70,7 @@ router.get('/', requireRole('admin'), async (req, res) => {
   const result = students.map(safeUser);
   setCachedResponse(cacheKey, result);
   res.json(result);
-});
+}));
 
 // GET /api/students/rankings?courseId=  — accessible to any authenticated user.
 // Returns one row per (student × course) with totalPoints, progress%, course, streak.
@@ -91,10 +96,21 @@ async function computeRankings(courseId) {
   // Find approved enrollments to determine each student's course(s).
   const enrollFilter = { status: 'approved' };
   if (courseId) enrollFilter.courseId = courseId;
-  const enrollments = await Enrollment.find(enrollFilter).lean();
-  const studentIds = [...new Set(enrollments.map(e => String(e.studentId)))];
+  const allEnrollments = await Enrollment.find(enrollFilter).lean();
+  const studentIds = [...new Set(allEnrollments.map(e => String(e.studentId)))];
 
   if (studentIds.length === 0) return [];
+
+  // One row per (student, course). Concurrent auto-enroll used to insert the
+  // same pair more than once, which showed the student twice in the leaderboard
+  // — and any rows already written that way are still in the database.
+  const seenPairs = new Set();
+  const enrollments = allEnrollments.filter(e => {
+    const pair = `${e.studentId}::${e.courseId}`;
+    if (seenPairs.has(pair)) return false;
+    seenPairs.add(pair);
+    return true;
+  });
 
   const students = await User.find({ _id: { $in: studentIds }, role: 'student' })
     .select('-password').lean();
@@ -148,14 +164,26 @@ async function computeRankings(courseId) {
   return result;
 }
 
-router.get('/rankings', async (req, res) => {
-  const courseId = req.query.courseId;
+// Contact details belong to staff. Students use these endpoints for their own
+// leaderboard, so strip peers' phone/email before the response leaves.
+function stripContact(rows, isAdmin) {
+  if (isAdmin) return rows;
+  return rows.map(({ phone, email, lastLogin, ...rest }) => rest);
+}
+
+router.get('/rankings', ah(async (req, res) => {
+  const courseId = req.query.courseId && mongoose.isValidObjectId(req.query.courseId)
+    ? req.query.courseId
+    : undefined;
   const cacheKey = `rankings:${courseId || 'all'}`;
-  let result = getCachedResponse(cacheKey);
-  if (!result) {
-    result = await computeRankings(courseId);
-    setCachedResponse(cacheKey, result);
+  let cachedResult = getCachedResponse(cacheKey);
+  if (!cachedResult) {
+    cachedResult = await computeRankings(courseId);
+    setCachedResponse(cacheKey, cachedResult);
   }
+  // Cache the full rows once, then redact per requester — caching the redacted
+  // shape would leak whichever version landed first to everyone.
+  const result = stripContact(cachedResult, req.user.role === 'admin');
 
   const limit = parseInt(req.query.limit);
   if (Number.isFinite(limit) && limit > 0) {
@@ -169,7 +197,7 @@ router.get('/rankings', async (req, res) => {
     });
   }
   return res.json(result);
-});
+}));
 
 // GET /api/students/subject-rankings/:subjectId
 // Accepts either a Subject doc id OR a CourseSubject template id, and returns
@@ -207,14 +235,16 @@ async function computeSubjectRankings(subjectId) {
   return result;
 }
 
-router.get('/subject-rankings/:subjectId', async (req, res) => {
+router.get('/subject-rankings/:subjectId', ah(async (req, res) => {
   const subjectId = req.params.subjectId;
+  if (!mongoose.isValidObjectId(subjectId)) return res.json([]);
   const cacheKey = `subj-rank:${subjectId}`;
-  let result = getCachedResponse(cacheKey);
-  if (!result) {
-    result = await computeSubjectRankings(subjectId);
-    setCachedResponse(cacheKey, result);
+  let cachedResult = getCachedResponse(cacheKey);
+  if (!cachedResult) {
+    cachedResult = await computeSubjectRankings(subjectId);
+    setCachedResponse(cacheKey, cachedResult);
   }
+  const result = stripContact(cachedResult, req.user.role === 'admin');
 
   const limit = parseInt(req.query.limit);
   if (Number.isFinite(limit) && limit > 0) {
@@ -228,10 +258,11 @@ router.get('/subject-rankings/:subjectId', async (req, res) => {
     });
   }
   return res.json(result);
-});
+}));
 
 // GET /api/students/:id  (faculty/admin)
-router.get('/:id', requireRole('admin'), async (req, res) => {
+router.get('/:id', requireRole('admin'), ah(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const student = await User.findById(req.params.id).select('-password');
   if (!student) return res.status(404).json({ error: 'Not found' });
   const subjects  = await Subject.find({ userId: req.params.id });
@@ -241,7 +272,7 @@ router.get('/:id', requireRole('admin'), async (req, res) => {
     subjects: subjects.map(safeDoc),
     plans:    plans.map(safeDoc),
   });
-});
+}));
 
 // Background job state for bulk-create. Reset on process restart.
 // Synchronous endpoint timed out at Nginx (60s) for 17k+ users, so the work
