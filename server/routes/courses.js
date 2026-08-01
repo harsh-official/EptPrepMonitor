@@ -60,6 +60,7 @@ router.post('/', requireRole('admin'), async (req, res) => {
   try {
     const { id, name, description, threshold } = req.body;
     const defaultActivities = sanitizeDefaultActivities(req.body.defaultActivities);
+    const applyToExisting = req.body.applyToExisting === true;
     let course = id ? await Course.findById(id).catch(() => null) : null;
     if (course) {
       Object.assign(course, { name, description, threshold });
@@ -74,10 +75,13 @@ router.post('/', requireRole('admin'), async (req, res) => {
       });
     }
 
-    // The template is not just for future subjects — pushing it down keeps
-    // every existing subject in the course on the same activity set.
+    // Reinitialising every existing subject is a deliberate act, not something
+    // that rides along with any save that happens to carry the template. The
+    // caller must ask for it (the Settings "Apply to all" button does); merely
+    // storing defaultActivities only affects subjects created from here on, so
+    // per-subject edits made after a reinit are never quietly undone.
     let propagated;
-    if (defaultActivities && defaultActivities.length) {
+    if (applyToExisting && defaultActivities && defaultActivities.length) {
       propagated = await propagateCourseActivities(String(course._id), defaultActivities);
       // Rankings embed per-activity points, so their cache is stale now too.
       clearCourseSubjectCache();
