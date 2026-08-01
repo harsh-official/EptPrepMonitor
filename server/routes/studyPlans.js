@@ -1,6 +1,8 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import StudyPlan from '../models/StudyPlan.js';
 import { protect } from '../middleware/auth.js';
+import { ah } from '../middleware/asyncHandler.js';
 
 const router = express.Router();
 router.use(protect);
@@ -12,12 +14,12 @@ function safe(p) {
 }
 
 // GET /api/study-plans?date=YYYY-MM-DD
-router.get('/', async (req, res) => {
+router.get('/', ah(async (req, res) => {
   const filter = { userId: req.user._id };
   if (req.query.date) filter.date = req.query.date;
   const plans = await StudyPlan.find(filter).sort({ date: 1, startTime: 1 }).lean();
   res.json(plans.map(p => ({ id: String(p._id), ...p, _id: undefined, __v: undefined, userId: undefined })));
-});
+}));
 
 // POST /api/study-plans  (create or update)
 router.post('/', async (req, res) => {
@@ -43,11 +45,13 @@ router.post('/', async (req, res) => {
 // DELETE /api/study-plans/:id
 router.delete('/:id', async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
     const plan = await StudyPlan.findById(req.params.id);
-    if (plan && String(plan.userId) !== String(req.user._id)) {
+    if (!plan) return res.status(404).json({ error: 'Not found' });
+    if (String(plan.userId) !== String(req.user._id)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    await StudyPlan.findByIdAndDelete(req.params.id);
+    await plan.deleteOne();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });

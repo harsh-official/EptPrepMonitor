@@ -4,6 +4,7 @@ import CourseSubject from '../models/CourseSubject.js';
 import Subject from '../models/Subject.js';
 import Enrollment from '../models/Enrollment.js';
 import { protect, requireRole } from '../middleware/auth.js';
+import { ah } from '../middleware/asyncHandler.js';
 import { propagateSubjectActivities } from '../services/activityPropagation.js';
 import { invalidateRankingsCache } from './students.js';
 
@@ -33,7 +34,7 @@ function safe(t) {
 }
 
 // GET /api/course-subjects?courseId=...  — any authenticated user
-router.get('/', async (req, res) => {
+router.get('/', ah(async (req, res) => {
   const courseId = req.query.courseId || '';
   const cacheKey = `cs:${courseId}`;
   const cached = getCached(cacheKey);
@@ -45,15 +46,15 @@ router.get('/', async (req, res) => {
   const result = templates.map(t => ({ id: String(t._id), ...t, _id: undefined, __v: undefined }));
   setCache(cacheKey, result);
   res.json(result);
-});
+}));
 
 // GET /api/course-subjects/:id
-router.get('/:id', async (req, res) => {
+router.get('/:id', ah(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const t = await CourseSubject.findById(req.params.id).lean();
   if (!t) return res.status(404).json({ error: 'Not found' });
   res.json({ id: String(t._id), ...t, _id: undefined, __v: undefined });
-});
+}));
 
 // POST /api/course-subjects  (admin) — create or update template, then propagate
 router.post('/', requireRole('admin'), async (req, res) => {

@@ -159,11 +159,9 @@ function initSyllabusEvents() {
     });
 
     // Save on release (mouseup / touchend)
-    slider.addEventListener('change', (e) => {
+    slider.addEventListener('change', async (e) => {
       const sIdx = parseInt(e.target.dataset.subject);
-      const user = getCurrentUserData();
-      saveSubject(user?.id || 'demo', subjects[sIdx]);
-      showToast('Progress updated!', 'success');
+      await persistProgress(subjects[sIdx]);
     });
 
     // Prevent card toggle when clicking slider
@@ -172,7 +170,7 @@ function initSyllabusEvents() {
 
   // Stepper buttons (+/-)
   document.querySelectorAll('.activity-stepper').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const sIdx = parseInt(btn.dataset.subject);
       const aIdx = parseInt(btn.dataset.activityIdx);
@@ -192,13 +190,29 @@ function initSyllabusEvents() {
       if (pointsEl) pointsEl.textContent = `${newVal}/${max}`;
 
       recalculatePoints(sIdx);
-      const user = getCurrentUserData();
-      saveSubject(user?.id || 'demo', sub);
+      await persistProgress(sub);
     });
   });
 
   // Add custom subject
   document.getElementById('add-subject-btn')?.addEventListener('click', showAddSubjectModal);
+}
+
+// The save used to be fire-and-forget with an unconditional "Progress updated!"
+// toast, so a rejected save still told the student their points were stored.
+// Report what actually happened, and put the on-screen value back if it wasn't.
+async function persistProgress(sub) {
+  if (!sub) return;
+  const user = getCurrentUserData();
+  try {
+    const res = await saveSubject(user?.id || 'demo', sub);
+    if (res?.success === false) throw new Error(res.error || 'Save rejected');
+    showToast('Progress updated!', 'success');
+  } catch (err) {
+    console.error('Progress save failed:', err);
+    showToast('Could not save progress — reloading your last saved values.', 'error');
+    renderSyllabus();
+  }
 }
 
 function recalculatePoints(sIdx) {
@@ -256,7 +270,7 @@ function showAddSubjectModal() {
   ]);
 }
 
-function saveNewSubject() {
+async function saveNewSubject() {
   const name = document.getElementById('new-subject-name')?.value?.trim();
   const color = document.getElementById('new-subject-color')?.value || '#818cf8';
 
@@ -264,17 +278,29 @@ function saveNewSubject() {
     showToast('Please enter a subject name', 'error');
     return;
   }
+  if (!selectedCourseId) {
+    showToast('Select a course first', 'error');
+    return;
+  }
 
   const newSubject = {
     id: 'custom-' + Date.now(),
     name, color, isCustom: true,
-    courseId: selectedCourseId || 'gate-cs',
+    courseId: selectedCourseId,
     activities: getDefaultActivities(),
   };
 
-  subjects.push(newSubject);
+  // Await before re-rendering: the save was fire-and-forget, so renderSyllabus
+  // could refetch and repaint from the server before the POST landed, and the
+  // new subject would vanish until the next reload.
   const user = getCurrentUserData();
-  saveSubject(user?.id || 'demo', newSubject);
-  showToast(`${name} added successfully!`, 'success');
-  renderSyllabus();
+  try {
+    const res = await saveSubject(user?.id || 'demo', newSubject);
+    if (res?.success === false) throw new Error(res.error || 'Save rejected');
+    showToast(`${name} added successfully!`, 'success');
+  } catch (err) {
+    console.error('Add subject failed:', err);
+    showToast('Could not add that progress update', 'error');
+  }
+  await renderSyllabus();
 }
