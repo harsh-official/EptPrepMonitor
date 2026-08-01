@@ -503,6 +503,9 @@ async function applyDefaultActivities(course, cleaned) {
     description: course.description || course.name,
     threshold: Number(course.threshold) || 100,
     defaultActivities: cleaned,
+    // Explicit reinitialise: rewrite every existing subject in the course now.
+    // Without this the template would only seed subjects created later.
+    applyToExisting: true,
   });
 
   if (btn) { btn.disabled = false; btn.textContent = 'Save Default Activities'; }

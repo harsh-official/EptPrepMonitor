@@ -80,10 +80,10 @@ describe('POST /api/courses — default activities propagate course-wide', () =>
     return { courseId, studentId };
   }
 
-  const saveTemplate = (token, courseId, defaultActivities) =>
+  const saveTemplate = (token, courseId, defaultActivities, applyToExisting = true) =>
     request(app).post('/api/courses')
       .set('Authorization', `Bearer ${token}`)
-      .send({ ...demoCourse, id: courseId, defaultActivities });
+      .send({ ...demoCourse, id: courseId, defaultActivities, applyToExisting });
 
   it('rewrites existing course templates and student copies', async () => {
     const token = await getToken('admin', 'admin@example.com');
@@ -142,6 +142,23 @@ describe('POST /api/courses — default activities propagate course-wide', () =>
 
     const untouched = await Subject.findOne({ courseId: otherId }).lean();
     expect(untouched.activities[0]).toMatchObject({ max: 10, value: 3 });
+  });
+
+  it('stores the template without touching subjects unless a reinit is asked for', async () => {
+    const token = await getToken('admin', 'admin@example.com');
+    const { courseId } = await seed(token);
+
+    // Same payload, applyToExisting omitted — the template is saved for future
+    // subjects, but nothing already in the course is rewritten.
+    const res = await saveTemplate(token, courseId, [{ id: 'lecture', label: 'Lecture', max: 3 }], false);
+    expect(res.status).toBe(200);
+    expect(res.body.propagated).toBeUndefined();
+
+    const sub = await Subject.findOne({ courseId }).lean();
+    expect(sub.activities.map(a => [a.id, a.value])).toEqual([['lecture', 7], ['mock', 4]]);
+
+    const tpl = await CourseSubject.findOne({ courseId }).lean();
+    expect(tpl.activities).toHaveLength(2);
   });
 
   it('does not touch subjects when the request omits defaultActivities', async () => {
