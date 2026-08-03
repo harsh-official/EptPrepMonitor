@@ -219,8 +219,10 @@ export async function getAllStudents(searchQuery = '') {
 export async function bulkCreateStudentsFromParent() {
   if (!_isAdmin()) return { success: false, error: 'Forbidden' };
   try {
+    // No role header: the server derives the role from the signed token, and
+    // sending one from client storage is what allowed privilege escalation.
     const session = JSON.parse(localStorage.getItem('ept_session') || '{}');
-    const headers = { 'X-EPT-Role': 'admin' };
+    const headers = {};
     if (session.name) headers['X-EPT-Name'] = session.name;
     const result = await api.post('/students/bulk-create-from-parent', {}, { headers });
     return result;
@@ -232,8 +234,10 @@ export async function bulkCreateStudentsFromParent() {
 export async function getBulkCreateStatus() {
   if (!_isAdmin()) return { state: 'idle' };
   try {
+    // No role header: the server derives the role from the signed token, and
+    // sending one from client storage is what allowed privilege escalation.
     const session = JSON.parse(localStorage.getItem('ept_session') || '{}');
-    const headers = { 'X-EPT-Role': 'admin' };
+    const headers = {};
     if (session.name) headers['X-EPT-Name'] = session.name;
     return await api.get('/students/bulk-create-status', { headers });
   } catch (err) {

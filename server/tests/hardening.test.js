@@ -195,6 +195,46 @@ describe('auto-enrolment', () => {
   });
 });
 
+describe('role escalation', () => {
+  // A student sent X-EPT-Role: admin and was promoted in the database for
+  // good, which is how a shared browser turned a student into an admin.
+  it('ignores the X-EPT-Role header', async () => {
+    const { token, id } = await makeAuthedUser({ role: 'student', email: 'climber@e.com' });
+
+    const me = await request(app).get('/api/me')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-EPT-Role', 'admin');
+    expect(me.body.user.role).toBe('student');
+    expect((await User.findById(id).lean()).role).toBe('student');
+
+    const adminOnly = await request(app).get('/api/students')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-EPT-Role', 'admin');
+    expect(adminOnly.status).toBe(403);
+  });
+
+  it('does not let the header provision a new account as admin', async () => {
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({
+      id: 'brand-new-parent-id', email: 'fresh@e.com',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })}.sig`;
+
+    const me = await request(app).get('/api/me')
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-EPT-Role', 'admin');
+    expect(me.body.user.role).toBe('student');
+  });
+
+  it('still grants admin from the signed superAdmin claim', async () => {
+    const { token } = await makeAuthedUser({ role: 'admin', email: 'realadmin@e.com' });
+    const me = await request(app).get('/api/me').set('Authorization', `Bearer ${token}`);
+    expect(me.body.user.role).toBe('admin');
+    expect((await request(app).get('/api/students')
+      .set('Authorization', `Bearer ${token}`)).status).toBe(200);
+  });
+});
+
 describe('expired tokens', () => {
   it('rejects an exp expressed in milliseconds', async () => {
     const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');

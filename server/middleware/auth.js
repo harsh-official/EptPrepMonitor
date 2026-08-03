@@ -20,9 +20,16 @@ function decodeJwt(token) {
   return JSON.parse(json);
 }
 
-function mapRole(claims, headers) {
-  if (claims.role === 'superAdmin' || headers['x-ept-role'] === 'admin') return 'admin';
-  return 'student';
+// Role comes from the parent's signed token and nothing else.
+//
+// This used to also accept an X-EPT-Role: admin request header, which the
+// client filled in from localStorage. Anyone could send that header with their
+// own token and be promoted — permanently, because the promotion below writes
+// to the database and there was no matching demotion. It also leaked between
+// people sharing a browser: the header survived from an admin's session into
+// the next person's, and their account was promoted for real.
+function mapRole(claims) {
+  return claims.role === 'superAdmin' ? 'admin' : 'student';
 }
 
 async function protectInner(req, res, next) {
@@ -47,7 +54,7 @@ async function protectInner(req, res, next) {
     if (expMs < Date.now()) return res.status(401).json({ error: 'Token expired' });
   }
 
-  const role = mapRole(claims, req.headers);
+  const role = mapRole(claims);
   const parentId = String(claims.id);
 
   // ── In-memory user cache (avoids Atlas roundtrip on every request) ──
@@ -83,11 +90,16 @@ async function protectInner(req, res, next) {
       await user.save();
     }
     if (role === 'admin' && user.role !== 'admin') {
-      // Promote to admin if the parent JWT now says superAdmin.
-      // Never demote — faculty/student role is managed locally.
+      // Promote when the parent's signed token says superAdmin.
       user.role = 'admin';
       await user.save();
     }
+    // Deliberately no automatic demotion. The token is the only role signal we
+    // have, and demoting on a token that merely omits the claim would lock out
+    // every admin if the parent ever stops sending it. Accounts wrongly
+    // promoted by the old header path have to be corrected explicitly:
+    //   node scripts/set-role.js --list
+    //   node scripts/set-role.js --email someone@example.com --role student
   }
 
   // Auto-enroll students in the default course (GATE CS) once per cache cycle.
