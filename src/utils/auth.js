@@ -26,7 +26,11 @@ function readSessionFromUrl() {
     name  = hashQuery.get('name');
   }
   if (!token) return null;
-  return { token, role: role || 'student', name: name || '' };
+  // `role` is deliberately not kept. It used to be stored and sent back as an
+  // X-EPT-Role header, which both escalated privileges and survived from one
+  // person's session into the next on a shared browser. The role now comes
+  // only from /api/me, which derives it from the parent's signed token.
+  return { token, name: name || '' };
 }
 
 function persistSession(session) {
@@ -44,6 +48,11 @@ export async function initAuth() {
   // 1) URL handoff takes priority — parent app just launched us.
   const fromUrl = readSessionFromUrl();
   if (fromUrl) {
+    // A different token means a different person on this browser. Drop
+    // everything the previous session left behind before storing the new one.
+    if (api.hasToken() && fromUrl.token !== localStorage.getItem('ept_token')) {
+      clearSession();
+    }
     api.setToken(fromUrl.token);
     persistSession(fromUrl);
     // Strip token from the URL so it doesn't sit in history.
@@ -53,12 +62,12 @@ export async function initAuth() {
 
   if (!api.hasToken()) return null;
 
-  // Role hint helps the backend on first-ever request (when we auto-provision).
+  // Display-name hint for the backend on the first-ever request (when we
+  // auto-provision the user). Never a role hint — see readSessionFromUrl.
   let session = {};
   try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || '{}'); } catch { /* corrupted session data */ }
   const extraHeaders = {};
-  if (session.role === 'admin') extraHeaders['X-EPT-Role'] = 'admin';
-  if (session.name)             extraHeaders['X-EPT-Name'] = session.name;
+  if (session.name) extraHeaders['X-EPT-Name'] = session.name;
 
   try {
     const { user } = await api.get('/me', { headers: extraHeaders });
