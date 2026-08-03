@@ -3,7 +3,11 @@ import mongoose from 'mongoose';
 const enrollmentSchema = new mongoose.Schema({
   studentId:  { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   courseId:   { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true, index: true },
-  status:     { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending', index: true },
+  // 'withdrawn' is a student unenrolling themselves. It is a status rather than
+  // a deleted row on purpose: auto-enrolment would immediately recreate a
+  // deleted row for the default course, and keeping the row also lets a
+  // re-enrol pick up where they left off.
+  status:     { type: String, enum: ['pending', 'approved', 'rejected', 'withdrawn'], default: 'pending', index: true },
   requestedAt:{ type: Date, default: Date.now },
   resolvedAt: { type: Date, default: null },
   resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

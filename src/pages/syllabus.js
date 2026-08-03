@@ -1,7 +1,7 @@
 // Syllabus Tracker page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, saveSubject, calculateOverallProgress, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getDefaultActivities, getStudentApprovedCourses } from '../utils/db.js';
+import { getUserSubjects, saveSubject, calculateOverallProgress, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getDefaultActivities, getStudentApprovedCourses, resolveSelectedCourse } from '../utils/db.js';
 import { showToast, showModal, escapeHtml } from '../utils/ui.js';
 
 let subjects = [];
@@ -15,7 +15,7 @@ export async function renderSyllabus() {
   try {
     // Load enrolled courses
     approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
-    if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+    selectedCourseId = resolveSelectedCourse(selectedCourseId, approvedCourses);
 
     subjects = await getUserSubjects(user?.id || 'demo', selectedCourseId);
   } catch (err) {

@@ -1,7 +1,7 @@
 // Student Home page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, getStudyPlans, calculateOverallProgress, countCompletedSubjects, generateWeeklyData, getSubjectTotalPoints, getStudentApprovedCourses } from '../utils/db.js';
+import { getUserSubjects, getStudyPlans, calculateOverallProgress, countCompletedSubjects, generateWeeklyData, getSubjectTotalPoints, getStudentApprovedCourses, resolveSelectedCourse } from '../utils/db.js';
 import { getGreeting, escapeHtml } from '../utils/ui.js';
 
 let selectedCourseId = '';
@@ -17,7 +17,7 @@ export async function renderHome() {
   try {
     // Load enrolled courses
     approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
-    if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+    selectedCourseId = resolveSelectedCourse(selectedCourseId, approvedCourses);
 
     // Parallel fetches — subjects + today's plans load at the same time
     const todayStr = new Date().toISOString().split('T')[0];

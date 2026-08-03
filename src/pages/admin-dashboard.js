@@ -226,7 +226,13 @@ function renderActivityEditor(s, activities) {
       </div>
       ${activities.map(a => `
         <div class="admin-activity-row" style="display:flex;align-items:center;gap:var(--space-md);padding:6px 0;">
-          <div style="flex:1;font:var(--font-body-md);">${escapeHtml(a.label)}</div>
+          <input type="text" maxlength="60"
+                 value="${escapeHtml(a.label)}"
+                 class="input-field activity-label-input"
+                 style="flex:1;min-width:0;"
+                 title="Rename this activity"
+                 data-subject-id="${escapeHtml(s.id)}"
+                 data-activity-id="${escapeHtml(a.id)}">
           <label style="font:var(--font-label-sm);color:var(--on-surface-variant);">max</label>
           <input type="number" min="1" max="100"
                  value="${Number(a.max) || 1}"
@@ -507,6 +513,45 @@ function bindAccordionEvents() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       showAddActivityModal(btn.dataset.subjectId);
+    });
+  });
+
+  // Rename an activity inline (save on blur) — re-saves the whole template.
+  // The id is left alone, so every student keeps the points they already
+  // scored under the old name.
+  document.querySelectorAll('.activity-label-input').forEach(inp => {
+    inp.addEventListener('click', e => e.stopPropagation());
+    // Enter commits without having to click away.
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+    inp.addEventListener('blur', async () => {
+      const subjectId = inp.dataset.subjectId;
+      const activityId = inp.dataset.activityId;
+      const subj = allSubjects.find(s => s.id === subjectId);
+      if (!subj) return;
+
+      const current = (subj.activities || []).find(a => a.id === activityId);
+      const newLabel = inp.value.trim();
+      if (!current || newLabel === current.label) return;   // nothing to save
+      if (!newLabel) {
+        showToast('An activity needs a name', 'error');
+        inp.value = current.label;
+        return;
+      }
+
+      const activities = (subj.activities || []).map(a =>
+        a.id === activityId ? { ...a, label: newLabel } : a
+      );
+      const res = await saveCourseSubjectTemplate({
+        id: subj.id, name: subj.name, color: subj.color, courseId: subj.courseId,
+        activities: activities.map(({ id, label, max }) => ({ id, label, max })),
+      });
+      if (res?.success) {
+        showToast('Activity renamed', 'success');
+        renderAdminDashboard();
+      } else {
+        showToast(res?.error || 'Could not rename activity', 'error');
+        inp.value = current.label;
+      }
     });
   });
 
