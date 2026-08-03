@@ -3,7 +3,7 @@ import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData, setCurrentUserData, isAdmin } from '../utils/auth.js';
 import {
   updateUserProfile, updateUserSettings, getCourses,
-  getStudentEnrollments, requestEnrollment,
+  getStudentEnrollments, requestEnrollment, withdrawEnrollment,
   getAllStudents, saveCourse, getDefaultActivities
 } from '../utils/db.js';
 import { showToast, showModal, applyTheme, loadTheme, escapeHtml } from '../utils/ui.js';
@@ -122,16 +122,22 @@ async function renderStudentSettings(user, settings, currentTheme, allCourses) {
     <div class="settings-section">
       <h3 class="settings-section-title">My Courses</h3>
       <div style="font:var(--font-label-sm);color:var(--on-surface-variant);margin-bottom:var(--space-md);">
-        You're enrolled in these courses. You can join additional ones any time.
+        You're enrolled in these courses. You can join additional ones or leave one any time.
       </div>
       <div class="enrollment-list" style="display:flex;flex-direction:column;gap:var(--space-sm);">
         ${enrolled.length > 0 ? enrolled.map(c => `
-          <div class="enrollment-item" style="display:flex;align-items:center;justify-content:space-between;padding:var(--space-sm) var(--space-md);background:var(--surface-container);border-radius:8px;">
-            <div>
+          <div class="enrollment-item" style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);padding:var(--space-sm) var(--space-md);background:var(--surface-container);border-radius:8px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
               <div style="font:var(--font-label-lg);color:var(--on-surface);">${escapeHtml(c.name)}</div>
               <div style="font:var(--font-label-sm);color:var(--on-surface-variant);">${escapeHtml(c.description || '')}</div>
             </div>
-            <span class="badge badge-success">Enrolled</span>
+            <div style="display:flex;align-items:center;gap:var(--space-sm);flex-shrink:0;">
+              <span class="badge badge-success">Enrolled</span>
+              <button class="btn btn-ghost btn-sm unenroll-course-btn"
+                      data-course-id="${escapeHtml(c.id)}"
+                      data-course-name="${escapeHtml(c.name)}"
+                      style="color:var(--danger);">Unenroll</button>
+            </div>
           </div>
         `).join('') : '<div style="font:var(--font-body-md);color:var(--on-surface-variant);">No courses yet.</div>'}
       </div>
@@ -384,6 +390,46 @@ function initStudentEvents() {
       }
     });
   });
+
+  // Unenroll from a course
+  document.querySelectorAll('.unenroll-course-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const courseId = btn.dataset.courseId;
+      const courseName = btn.dataset.courseName || 'this course';
+      showModal(
+        `Unenroll from ${courseName}?`,
+        `<div style="font:var(--font-body-md);color:var(--on-surface-variant);">
+           It will disappear from your progress updates, stats and rankings.
+           Your recorded points are kept — enroll again later and you'll pick up
+           where you left off.
+         </div>`,
+        [
+          { id: 'cancel', label: 'Stay enrolled', class: 'btn-secondary' },
+          { id: 'confirm', label: 'Unenroll', class: 'btn-primary', handler: () => doUnenroll(btn, courseId, courseName) },
+        ]
+      );
+    });
+  });
+}
+
+async function doUnenroll(btn, courseId, courseName) {
+  const user = getCurrentUserData();
+  btn.disabled = true;
+  btn.textContent = 'Leaving…';
+  try {
+    const res = await withdrawEnrollment(user?.id || '', courseId);
+    if (res?.success) {
+      showToast(`Unenrolled from ${courseName}`, 'success');
+      await renderSettings();
+      return;
+    }
+    showToast(res?.error || 'Could not unenroll', 'error');
+  } catch (err) {
+    console.error('Unenroll error:', err);
+    showToast('Could not unenroll. Please try again.', 'error');
+  }
+  btn.disabled = false;
+  btn.textContent = 'Unenroll';
 }
 
 function initAdminEvents() {

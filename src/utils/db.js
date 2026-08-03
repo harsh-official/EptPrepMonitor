@@ -383,6 +383,15 @@ export async function getStudentApprovedCourseIds(studentId) {
   return all.map(e => e.courseId);
 }
 
+// Pages keep the chosen course in module state, which outlives a re-render.
+// Unenrolling would otherwise leave that page still showing the course the
+// student just left, so re-check the selection against what's approved now.
+export function resolveSelectedCourse(selectedId, approvedCourses) {
+  const list = approvedCourses || [];
+  if (selectedId && list.some(c => c.id === selectedId)) return selectedId;
+  return list[0]?.id || '';
+}
+
 export async function getStudentApprovedCourses(studentId) {
   const [ids, courses] = await Promise.all([
     getStudentApprovedCourseIds(studentId),
@@ -394,8 +403,28 @@ export async function getStudentApprovedCourses(studentId) {
 export async function requestEnrollment(studentId, courseId) {
   if (!_isAdmin() && studentId !== _currentId()) return _denied();
   const result = await api.post('/enrollments/request', { courseId });
-  _invalidate('/enrollments');
+  _invalidateEnrollmentViews();
   return result;
+}
+
+// Unenrol from a course. The enrolment is marked withdrawn, not deleted, so
+// the subjects and points stay put and re-enrolling resumes where you left off.
+export async function withdrawEnrollment(studentId, courseId) {
+  if (!_isAdmin() && studentId !== _currentId()) return _denied();
+  const result = await api.post('/enrollments/withdraw', {
+    courseId,
+    ...(_isAdmin() && studentId !== _currentId() ? { studentId } : {}),
+  });
+  _invalidateEnrollmentViews();
+  return result;
+}
+
+// Enrolment changes move a student in and out of course subject lists and
+// rankings, so those cached reads have to go too.
+function _invalidateEnrollmentViews() {
+  _invalidate('/enrollments');
+  _invalidate('/subjects');
+  _invalidate('/students');
 }
 
 // ============================================================

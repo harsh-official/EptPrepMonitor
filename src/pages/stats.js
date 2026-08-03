@@ -1,7 +1,7 @@
 // Stats, Comparison & Achievements page
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
-import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses, getGlobalRankings } from '../utils/db.js';
+import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses, resolveSelectedCourse, getGlobalRankings } from '../utils/db.js';
 import { escapeHtml, getInitials } from '../utils/ui.js';
 
 let selectedCourseId = '';
@@ -14,7 +14,7 @@ export async function renderStats() {
   try {
     // Load enrolled courses
     approvedCourses = await getStudentApprovedCourses(user?.id || 's1');
-    if (!selectedCourseId && approvedCourses.length > 0) selectedCourseId = approvedCourses[0].id;
+    selectedCourseId = resolveSelectedCourse(selectedCourseId, approvedCourses);
 
     // Parallel fetches: the student's own subjects + a compact top-10 ranking
     // slice (server computes the rank; we never download the whole roster).
