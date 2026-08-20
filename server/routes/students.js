@@ -8,6 +8,8 @@ import Course from '../models/Course.js';
 import CourseSubject from '../models/CourseSubject.js';
 import { protect, requireRole } from '../middleware/auth.js';
 import { ah, escapeRegex } from '../middleware/asyncHandler.js';
+import { syncTemplatesForStudent } from '../services/subjectSync.js';
+import { extractPhone } from '../services/parentPhone.js';
 
 const router = express.Router();
 router.use(protect);
@@ -116,22 +118,31 @@ async function computeRankings(courseId) {
     .select('-password').lean();
   const studentById = new Map(students.map(s => [String(s._id), s]));
 
-  // Aggregate per (userId, courseId).
-  const subjects = await Subject.find({
-    userId:   { $in: studentIds },
-    ...(courseId ? { courseId } : {}),
-  }).select('userId courseId activities updatedAt').lean();
+  // Aggregate per (userId, courseId) inside MongoDB. This used to pull every
+  // Subject document for every student into Node and reduce them here — with
+  // ~17k students x ~10 subjects that is ~170k documents (each carrying its
+  // full activity array) crossing the wire on every cache miss, which is what
+  // made the first admin page load after a cache expiry take tens of seconds.
+  // The $group below returns one small row per (student, course) instead.
+  const objectIds = studentIds
+    .filter(id => mongoose.isValidObjectId(id))
+    .map(id => new mongoose.Types.ObjectId(id));
+
+  const totalsAgg = await Subject.aggregate([
+    { $match: { userId: { $in: objectIds }, ...(courseId ? { courseId: String(courseId) } : {}) } },
+    { $group: {
+        _id:         { userId: '$userId', courseId: '$courseId' },
+        total:       { $sum: { $sum: '$activities.value' } },
+        lastUpdated: { $max: '$updatedAt' },
+    } },
+  ]);
 
   const totalsByKey = new Map();        // key = userId::courseId
   const lastUpdateByKey = new Map();
-  for (const s of subjects) {
-    const key = `${s.userId}::${s.courseId}`;
-    const t = (s.activities || []).reduce((sum, a) => sum + (Number(a.value) || 0), 0);
-    totalsByKey.set(key, (totalsByKey.get(key) || 0) + t);
-    const prev = lastUpdateByKey.get(key);
-    if (!prev || (s.updatedAt && new Date(s.updatedAt) > new Date(prev))) {
-      lastUpdateByKey.set(key, s.updatedAt);
-    }
+  for (const row of totalsAgg) {
+    const key = `${row._id.userId}::${row._id.courseId}`;
+    totalsByKey.set(key, Number(row.total) || 0);
+    lastUpdateByKey.set(key, row.lastUpdated || null);
   }
 
   const result = enrollments.map(e => {
@@ -171,19 +182,33 @@ function stripContact(rows, isAdmin) {
   return rows.map(({ phone, email, lastLogin, ...rest }) => rest);
 }
 
+// Free-text filter over a ranking row. Peers' phone/email are stripped for
+// students before this runs, so a student search can never confirm a contact
+// detail it is not allowed to see.
+function matchesRankingSearch(row, term) {
+  if (!term) return true;
+  return [row.name, row.rollNo, row.email, row.phone, row.course]
+    .some(v => String(v || '').toLowerCase().includes(term));
+}
+
+// Resolve (and cache) the full ranking array for a course filter.
+async function rankingsFor(courseId) {
+  const cacheKey = `rankings:${courseId || 'all'}`;
+  let cached = getCachedResponse(cacheKey);
+  if (!cached) {
+    cached = await computeRankings(courseId);
+    setCachedResponse(cacheKey, cached);
+  }
+  return cached;
+}
+
 router.get('/rankings', ah(async (req, res) => {
   const courseId = req.query.courseId && mongoose.isValidObjectId(req.query.courseId)
     ? req.query.courseId
     : undefined;
-  const cacheKey = `rankings:${courseId || 'all'}`;
-  let cachedResult = getCachedResponse(cacheKey);
-  if (!cachedResult) {
-    cachedResult = await computeRankings(courseId);
-    setCachedResponse(cacheKey, cachedResult);
-  }
   // Cache the full rows once, then redact per requester — caching the redacted
   // shape would leak whichever version landed first to everyone.
-  const result = stripContact(cachedResult, req.user.role === 'admin');
+  const result = stripContact(await rankingsFor(courseId), req.user.role === 'admin');
 
   const limit = parseInt(req.query.limit);
   if (Number.isFinite(limit) && limit > 0) {
@@ -196,7 +221,50 @@ router.get('/rankings', ah(async (req, res) => {
       total:  result.length,
     });
   }
+
+  // Paged mode. Admin tables used to download the entire ranking array (one row
+  // per student, with course/contact fields) just to show 20 rows, so the page
+  // waited on a multi-megabyte JSON body. `page` opts into a slice instead.
+  // Without `page` the response shape is unchanged.
+  const page = parseInt(req.query.page);
+  if (Number.isFinite(page) && page > 0) {
+    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize) || 20, 1), 200);
+    const term = String(req.query.search || '').trim().toLowerCase();
+    const filtered = term ? result.filter(r => matchesRankingSearch(r, term)) : result;
+    const start = (page - 1) * pageSize;
+    return res.json({
+      rows:       filtered.slice(start, start + pageSize),
+      total:      filtered.length,
+      grandTotal: result.length,
+      page,
+      pageSize,
+    });
+  }
+
   return res.json(result);
+}));
+
+// GET /api/students/rankings-summary?courseId=  (admin only)
+// Counts only — lets the admin dashboard render its stat cards and per-course
+// student counts without downloading a single ranking row.
+router.get('/rankings-summary', requireRole('admin'), ah(async (req, res) => {
+  const courseId = req.query.courseId && mongoose.isValidObjectId(req.query.courseId)
+    ? req.query.courseId
+    : undefined;
+  const rows = await rankingsFor(courseId);
+  const byCourse = {};
+  let sum = 0;
+  for (const r of rows) {
+    byCourse[r.courseId] = (byCourse[r.courseId] || 0) + 1;
+    sum += Number(r.totalPoints) || 0;
+  }
+  res.json({
+    total:   rows.length,
+    byCourse,
+    // rows are sorted by totalPoints descending, so the leader is row 0.
+    highest: rows.length ? Number(rows[0].totalPoints) || 0 : 0,
+    average: rows.length ? Math.round(sum / rows.length) : 0,
+  });
 }));
 
 // GET /api/students/subject-rankings/:subjectId
@@ -265,6 +333,13 @@ router.get('/:id', requireRole('admin'), ah(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const student = await User.findById(req.params.id).select('-password');
   if (!student) return res.status(404).json({ error: 'Not found' });
+  // Materialise the course templates first. A student who has never opened the
+  // app has no Subject rows yet, and the admin needs them to exist before they
+  // can view or correct that student's points.
+  if (student.role === 'student') {
+    try { await syncTemplatesForStudent(student._id); }
+    catch (err) { console.warn('subject sync for admin view failed:', err.message); }
+  }
   const subjects  = await Subject.find({ userId: req.params.id });
   const plans     = await StudyPlan.find({ userId: req.params.id });
   res.json({
@@ -379,20 +454,6 @@ async function runBulkCreate(incomingAuth) {
     return `Student #${String(u._id || s._id || '').slice(-6)}`;
   }
 
-  // Phone lives under different keys across parent records — probe the common
-  // ones on both the wrapper record and the nested studentId object.
-  function phoneFor(record) {
-    const u = record.studentId || {};
-    const candidates = [
-      u.phone, u.mobile, u.phoneNumber, u.contact, u.contactNumber, u.mobileNumber,
-      record.phone, record.mobile, record.phoneNumber, record.contact,
-    ];
-    for (const c of candidates) {
-      if (c != null && String(c).trim()) return String(c).trim().slice(0, 20);
-    }
-    return '';
-  }
-
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const url = `${PARENT_BASE}/api/search/students?page=${page}&limit=${PAGE_SIZE}`;
@@ -433,7 +494,7 @@ async function runBulkCreate(incomingAuth) {
         const parentId = String(su._id);
         const email = (su.email && String(su.email).toLowerCase().trim()) || `parent-${parentId}@ept.local`;
         const name  = nameFor(record);
-        const phone = phoneFor(record);
+        const phone = extractPhone(record);
 
         try {
           let user;

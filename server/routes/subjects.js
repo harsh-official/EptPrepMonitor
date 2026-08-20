@@ -1,50 +1,63 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import Subject from '../models/Subject.js';
-import CourseSubject from '../models/CourseSubject.js';
-import Enrollment from '../models/Enrollment.js';
 import { protect, requireRole } from '../middleware/auth.js';
 import { ah } from '../middleware/asyncHandler.js';
+import { invalidateRankingsCache } from './students.js';
+import { syncTemplatesForStudent } from '../services/subjectSync.js';
 
 const router = express.Router();
 router.use(protect);
 
-// Ensure a student has a personal Subject doc for every course-template
-// of their approved courses. Idempotent. Called lazily on GET /api/subjects.
-async function syncTemplatesForStudent(userId, courseIdFilter) {
-  const enrollFilter = { studentId: userId, status: 'approved' };
-  if (courseIdFilter && mongoose.isValidObjectId(courseIdFilter)) {
-    enrollFilter.courseId = courseIdFilter;
+const MAX_ACTIVITIES = 40;
+
+// Normalise the activity array a client sent for a subject.
+//
+// Values used to be written through verbatim, so anyone could POST
+// { value: 999999 } for their own subject and sit at the top of the
+// leaderboard — the totals the rankings are built from come straight out of
+// this field. Non-admins additionally cannot restructure a subject: the label
+// and max of an existing activity are admin-owned (they come from the course
+// template), so for a known activity id only `value` is taken and it is
+// clamped to the stored max.
+function sanitizeActivities(incoming, existing, isAdmin) {
+  if (!Array.isArray(incoming)) return null;
+  const stored = new Map((existing?.activities || []).map(a => [String(a.id), a]));
+  const seen = new Set();
+  const out = [];
+
+  for (const a of incoming.slice(0, MAX_ACTIVITIES)) {
+    if (!a || typeof a !== 'object') continue;
+    const id = String(a.id || '').trim();
+    if (!id || seen.has(id)) continue;
+
+    const prev = stored.get(id);
+    // A non-admin may only ever touch activities that already exist, and only
+    // their value. Anything new or renamed is dropped.
+    if (!isAdmin && existing && !prev) continue;
+
+    const label = String((!isAdmin && prev ? prev.label : a.label) || '').trim().slice(0, 60);
+    if (!label) continue;
+
+    const rawMax = Number(!isAdmin && prev ? prev.max : a.max);
+    if (!Number.isFinite(rawMax)) continue;
+    const max = Math.min(Math.max(Math.round(rawMax), 1), 100);
+
+    const rawValue = Number(a.value);
+    const value = Number.isFinite(rawValue) ? Math.min(Math.max(Math.round(rawValue), 0), max) : 0;
+
+    seen.add(id);
+    out.push({ id, label, max, value });
   }
-  let enrollments;
-  try {
-    enrollments = await Enrollment.find(enrollFilter).select('courseId');
-  } catch {
-    return;
+
+  // A non-admin update must not silently drop activities it left out of the
+  // payload — keep the stored ones it did not mention.
+  if (!isAdmin && existing) {
+    for (const [id, prev] of stored) {
+      if (!seen.has(id)) out.push({ id, label: prev.label, max: prev.max, value: prev.value });
+    }
   }
-  if (!enrollments.length) return;
-  const courseIds = enrollments.map(e => String(e.courseId));
-
-  const templates = await CourseSubject.find({ courseId: { $in: courseIds } }).lean();
-  if (!templates.length) return;
-
-  const existing = await Subject.find({
-    userId,
-    courseId: { $in: courseIds },
-  }).select('courseId name');
-  const have = new Set(existing.map(s => `${s.courseId}::${s.name}`));
-
-  const toCreate = templates
-    .filter(t => !have.has(`${t.courseId}::${t.name}`))
-    .map(t => ({
-      userId,
-      courseId: t.courseId,
-      name:     t.name,
-      color:    t.color || '#818cf8',
-      isCustom: false,
-      activities: (t.activities || []).map(a => ({ ...a, value: 0 })),
-    }));
-  if (toCreate.length) await Subject.insertMany(toCreate);
+  return out;
 }
 
 function safe(s) {
@@ -76,12 +89,30 @@ router.post('/', async (req, res) => {
     }
 
     let subject = id ? await Subject.findById(id).catch(() => null) : null;
+    // The id in the body names an arbitrary document — without this check a
+    // student could pass someone else's subject id and overwrite their points.
+    if (subject && !isAdmin && String(subject.userId) !== String(req.user._id)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const cleanActivities = sanitizeActivities(activities, subject, isAdmin);
+    if (!cleanActivities) return res.status(400).json({ error: 'Invalid activities' });
+
     if (subject) {
-      Object.assign(subject, { name, color, isCustom, courseId, activities });
+      Object.assign(subject, { name, color, isCustom, courseId, activities: cleanActivities });
       await subject.save();
     } else {
-      subject = await Subject.create({ userId: targetUserId, name, color, isCustom, courseId, activities });
+      subject = await Subject.create({
+        userId: targetUserId, name, color, isCustom, courseId, activities: cleanActivities,
+      });
     }
+
+    // An admin editing someone else's progress expects to see it in the
+    // rankings straight away. Self-saves deliberately do not clear the cache:
+    // every student saving on every slider drag would leave it permanently
+    // cold and push the expensive recompute onto whoever loads next.
+    if (isAdmin && String(targetUserId) !== String(req.user._id)) invalidateRankingsCache();
+
     res.json({ success: true, id: String(subject._id) });
   } catch (err) {
     console.error(err);

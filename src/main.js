@@ -5,6 +5,7 @@ import './styles/index.css';
 import { router } from './router.js';
 import { initAuth, requireAuth, requireRole, getCurrentUserData, getRoleHome } from './utils/auth.js';
 import { loadTheme } from './utils/ui.js';
+import { maybeStartTutorial } from './utils/tutorial.js';
 
 loadTheme();
 
@@ -82,6 +83,9 @@ initAuth().then((user) => {
     window.location.hash = getRoleHome();
   }
   router.start();
+
+  // First visit for this role on this browser → run the walkthrough once.
+  maybeStartTutorial(user.role);
 }).catch(err => {
   console.error('Auth init failed:', err);
   requireAuth();

@@ -2,7 +2,8 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getStudentSubjectRankings, getSubjectById, getSubjectActivities, getSubjectMaxPoints } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
-import { getInitials, escapeHtml } from '../utils/ui.js';
+import { getInitials, escapeHtml, showToast } from '../utils/ui.js';
+import { shareToppers, toTopperRows } from '../utils/share.js';
 import { router } from '../router.js';
 
 let currentSort = 'total-desc';
@@ -52,6 +53,7 @@ export async function renderFacultySubjectDashboard(params) {
             <p class="page-subtitle">Subject-wise student progress</p>
           </div>
         </div>
+        <button class="btn btn-secondary btn-sm" id="share-subject-toppers-btn">🏆 Share toppers</button>
       </div>
 
       <div class="stat-cards" style="margin-bottom:var(--space-xl);">
@@ -164,6 +166,19 @@ export async function renderFacultySubjectDashboard(params) {
   }
 
   renderTable();
+
+  // Share the top ten for this subject as an image.
+  document.getElementById('share-subject-toppers-btn')?.addEventListener('click', () => {
+    const top = [...ranked].sort((a, b) => (Number(b.subjectTotal) || 0) - (Number(a.subjectTotal) || 0)).slice(0, 10);
+    if (top.length === 0) { showToast('No student data for this subject yet', 'info'); return; }
+    shareToppers({
+      title: 'Subject Toppers',
+      subtitle: subject.name,
+      toppers: toTopperRows(top, { pointsKey: 'subjectTotal' })
+        .map(r => ({ ...r, max: subjectMax, progress: subjectMax > 0 ? Math.round((r.points / subjectMax) * 100) : 0 })),
+      footnote: `Top ${top.length} of ${ranked.length} students`,
+    });
+  });
 
   document.getElementById('sort-select')?.addEventListener('change', (e) => {
     currentSort = e.target.value;

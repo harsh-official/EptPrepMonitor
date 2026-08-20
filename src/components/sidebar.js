@@ -1,6 +1,7 @@
 // Sidebar component
 import { getCurrentUserData, isAdmin } from '../utils/auth.js';
 import { getInitials, escapeHtml } from '../utils/ui.js';
+import { startTutorial } from '../utils/tutorial.js';
 
 // EPT brand logo (the real asset served by the parent site).
 // If the image ever fails to load we fall back to a small "EPT" text badge.
@@ -85,6 +86,10 @@ export function renderSidebar(activeItem = 'home') {
       </nav>
 
       <div class="sidebar-footer">
+        <button type="button" class="sidebar-nav-item sidebar-help-btn" id="tutorial-btn">
+          <span class="nav-icon">🎓</span>
+          <span class="nav-label">How to use this</span>
+        </button>
         <a href="${back}" class="sidebar-nav-item" id="back-btn">
           <span class="nav-icon">←</span>
           <span class="nav-label">Back to ExamPrepTool</span>
@@ -128,4 +133,11 @@ export function initSidebarEvents() {
   sidebar?.querySelectorAll('.sidebar-nav-item').forEach(a =>
     a.addEventListener('click', close)
   );
+
+  // Replay the walkthrough. The drawer close above fires first, so on mobile
+  // the tour starts against the collapsed sidebar and falls back to its
+  // centred layout — which is what we want there anyway.
+  document.getElementById('tutorial-btn')?.addEventListener('click', () => {
+    startTutorial({ role: getCurrentUserData()?.role || 'student' });
+  });
 }
