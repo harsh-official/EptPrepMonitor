@@ -5,6 +5,7 @@ import { protect, requireRole } from '../middleware/auth.js';
 import { ah } from '../middleware/asyncHandler.js';
 import { invalidateRankingsCache } from './students.js';
 import { syncTemplatesForStudent } from '../services/subjectSync.js';
+import { recalcEnrollmentScore } from '../services/enrollmentScore.js';
 
 const router = express.Router();
 router.use(protect);
@@ -107,6 +108,10 @@ router.post('/', async (req, res) => {
       });
     }
 
+    // The leaderboard reads a denormalised score off the enrolment row, so it
+    // has to move with the points that just changed.
+    await recalcEnrollmentScore(targetUserId, subject.courseId);
+
     // An admin editing someone else's progress expects to see it in the
     // rankings straight away. Self-saves deliberately do not clear the cache:
     // every student saving on every slider drag would leave it permanently
@@ -130,7 +135,10 @@ router.delete('/:id', async (req, res) => {
     if (!isAdmin && String(subject.userId) !== String(req.user._id)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    const { userId, courseId } = subject;
     await subject.deleteOne();
+    await recalcEnrollmentScore(userId, courseId);
+    invalidateRankingsCache();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
@@ -178,6 +186,9 @@ router.delete('/:id/activities/:actId', requireRole('admin'), async (req, res) =
     }
     subject.activities = subject.activities.filter(a => a.id !== req.params.actId);
     await subject.save();
+    // Removing an activity removes the points scored under it.
+    await recalcEnrollmentScore(subject.userId, subject.courseId);
+    invalidateRankingsCache();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });

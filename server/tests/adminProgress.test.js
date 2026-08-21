@@ -7,6 +7,7 @@ import Course from '../models/Course.js';
 import CourseSubject from '../models/CourseSubject.js';
 import Enrollment from '../models/Enrollment.js';
 import Subject from '../models/Subject.js';
+import { backfillAllScores } from '../services/enrollmentScore.js';
 
 beforeAll(connectTestDB);
 afterAll(closeTestDB);
@@ -44,6 +45,12 @@ async function seedCourse({ count = 3, courseName = 'GATE CS' } = {}) {
     });
     students.push(s);
   }
+  // These rows go in behind the API, so nothing has written the denormalised
+  // enrolment score the leaderboard reads. This is the same situation a
+  // database that predates the field is in, and the same call fixes it — the
+  // server runs it at startup and scripts/backfill-enrollment-scores.js on
+  // demand.
+  await backfillAllScores();
   return { course, courseId, students };
 }
 

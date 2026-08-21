@@ -5,6 +5,7 @@ import { ah } from '../middleware/asyncHandler.js';
 import { clearCourseSubjectCache } from './courseSubjects.js';
 import { invalidateRankingsCache } from './students.js';
 import { propagateCourseActivities } from '../services/activityPropagation.js';
+import { recalcCourseScores } from '../services/enrollmentScore.js';
 
 const router = express.Router();
 
@@ -86,6 +87,9 @@ router.post('/', requireRole('admin'), async (req, res) => {
     let propagated;
     if (applyToExisting && defaultActivities && defaultActivities.length) {
       propagated = await propagateCourseActivities(String(course._id), defaultActivities);
+      // Reinitialising the activity set clamps and drops values across every
+      // subject in the course, so every denormalised score can move.
+      await recalcCourseScores(String(course._id));
       // Rankings embed per-activity points, so their cache is stale now too.
       clearCourseSubjectCache();
       invalidateRankingsCache();
