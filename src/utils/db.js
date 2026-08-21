@@ -465,6 +465,33 @@ function _invalidateEnrollmentViews() {
 }
 
 // ============================================================
+// BOOT PREFETCH
+// ============================================================
+// Warm the reads every page of a given role needs, as soon as the session is
+// known. Without this the first page waited on /api/me, then on its own module
+// chunk, then started fetching — three round trips in series before anything
+// appeared. These go out during the chunk download instead, and the page's own
+// calls join the in-flight request rather than issuing a second one.
+//
+// Fire-and-forget by design: a failure here is not an error, the page will ask
+// again and report it properly.
+export function prefetchForRole(user) {
+  if (!user) return;
+  const swallow = (p) => { p?.catch?.(() => {}); };
+
+  swallow(getCourses());
+
+  if (user.role === 'admin') {
+    swallow(getAllCourseSubjectTemplates());
+    swallow(getRankingsSummary());
+    return;
+  }
+
+  swallow(getEnrollments({ studentId: user.id, status: 'approved' }));
+  swallow(getStudyPlans(user.id, new Date().toISOString().split('T')[0]));
+}
+
+// ============================================================
 // CHART HELPERS (pure, no I/O)
 // ============================================================
 // Daily activity is not tracked yet — return zeroed data so the heatmap

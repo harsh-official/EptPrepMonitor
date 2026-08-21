@@ -2083,13 +2083,20 @@ body.drawer-open { overflow: hidden; }
   to { transform: rotate(360deg); }
 }
 
+/* #app is a flex row, so without a width this is a flex item that shrinks to
+   its content and pins to the left edge — the spinner then centred inside that
+   narrow box rather than on screen. */
 .loading-screen {
   display: flex;
+  flex: 1;
+  width: 100%;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   flex-direction: column;
   gap: var(--space-md);
+  text-align: center;
+  padding: var(--space-lg);
 }
 
 /* ============================================================

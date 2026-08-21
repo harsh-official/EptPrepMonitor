@@ -28,9 +28,23 @@ function setCachedResponse(key, data) {
   _responseCache.set(key, { data, expiresAt: Date.now() + RESP_CACHE_TTL });
 }
 
+// In-flight ranking computations, keyed the same way as the cache.
+//
+// An admin page load asks for the summary and the first table page at the same
+// moment. On a cold cache both missed and both ran the full computation
+// concurrently, doubling the most expensive query in the app at exactly the
+// point it hurts most. Share the promise instead.
+const _inflightRankings = new Map();
+
+// Bumped on every write. A computation that started before the write is still
+// running against pre-write data, so its result must not be cached afterwards.
+let _rankingsGeneration = 0;
+
 /** Invalidate all cached responses (call after writes). */
 export function invalidateRankingsCache() {
   _responseCache.clear();
+  _rankingsGeneration++;
+  _inflightRankings.clear();
 }
 
 function safeUser(u) {
@@ -114,8 +128,11 @@ async function computeRankings(courseId) {
     return true;
   });
 
+  // Only the fields a ranking row actually uses. `-password` still pulled every
+  // other column — settings, streak history, courseIds, timestamps — for every
+  // enrolled student, which at scale is the single largest read on this path.
   const students = await User.find({ _id: { $in: studentIds }, role: 'student' })
-    .select('-password').lean();
+    .select('name rollNo email phone streak.current lastLogin').lean();
   const studentById = new Map(students.map(s => [String(s._id), s]));
 
   // Aggregate per (userId, courseId) inside MongoDB. This used to pull every
@@ -194,12 +211,24 @@ function matchesRankingSearch(row, term) {
 // Resolve (and cache) the full ranking array for a course filter.
 async function rankingsFor(courseId) {
   const cacheKey = `rankings:${courseId || 'all'}`;
-  let cached = getCachedResponse(cacheKey);
-  if (!cached) {
-    cached = await computeRankings(courseId);
-    setCachedResponse(cacheKey, cached);
-  }
-  return cached;
+  const cached = getCachedResponse(cacheKey);
+  if (cached) return cached;
+
+  const pending = _inflightRankings.get(cacheKey);
+  if (pending) return pending;
+
+  const generation = _rankingsGeneration;
+  const promise = computeRankings(courseId)
+    .then(rows => {
+      if (generation === _rankingsGeneration) setCachedResponse(cacheKey, rows);
+      return rows;
+    })
+    .finally(() => {
+      // Only clear our own entry — an invalidation may already have replaced it.
+      if (_inflightRankings.get(cacheKey) === promise) _inflightRankings.delete(cacheKey);
+    });
+  _inflightRankings.set(cacheKey, promise);
+  return promise;
 }
 
 router.get('/rankings', ah(async (req, res) => {

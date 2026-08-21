@@ -3,24 +3,15 @@
 // fetched the first time its route is hit. Cuts cold-start dramatically.
 import './styles/index.css';
 import { router } from './router.js';
-import { initAuth, requireAuth, requireRole, getCurrentUserData, getRoleHome } from './utils/auth.js';
+import { initAuth, requireAuth, requireRole, getRoleHome } from './utils/auth.js';
 import { loadTheme } from './utils/ui.js';
 import { maybeStartTutorial } from './utils/tutorial.js';
 
 loadTheme();
 
-document.getElementById('app').innerHTML = `
-  <div class="loading-screen">
-    <div class="spinner"></div>
-    <p style="font: var(--font-body-md); color: var(--on-surface-variant);">Loading Mentorship...</p>
-  </div>
-`;
-
-// Helper: lazy-import a page module on demand and call its render function.
-const lazy = (importer, fnName) => async (...args) => {
-  const mod = await importer();
-  return mod[fnName](...args);
-};
+// The boot spinner is already in index.html, styled by an inline block, so it
+// is on screen while this module downloads rather than only after. Nothing to
+// paint here — the first route render replaces it.
 
 initAuth().then((user) => {
   if (!user) {
@@ -28,6 +19,13 @@ initAuth().then((user) => {
     requireAuth();
     return;
   }
+
+  // Start the reads the first page will need now, while its module chunk is
+  // still downloading. Loading db.js here also pulls in a chunk every page
+  // depends on, so the route below does not have to wait for it.
+  import('./utils/db.js')
+    .then(({ prefetchForRole }) => prefetchForRole(user))
+    .catch(() => { /* the page will fetch normally */ });
 
   router
     .addRoute('/home', async () => {

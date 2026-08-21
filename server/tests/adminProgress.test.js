@@ -142,6 +142,26 @@ describe('GET /api/students/rankings-summary', () => {
       .set('Authorization', `Bearer ${students[0].token}`);
     expect(res.status).toBe(403);
   });
+
+  // The admin dashboard asks for the summary and the first table page at the
+  // same moment. Both resolve through one shared in-flight computation, so
+  // they must agree — a bug in the sharing would show up as one of them
+  // getting the other's payload.
+  it('agrees with a concurrently issued page request', async () => {
+    await seedCourse({ count: 6 });
+    const { token } = await makeAuthedUser({ role: 'admin', email: 'admin@example.com' });
+
+    const [summary, page] = await Promise.all([
+      request(app).get('/api/students/rankings-summary').set('Authorization', `Bearer ${token}`),
+      request(app).get('/api/students/rankings?page=1&pageSize=3').set('Authorization', `Bearer ${token}`),
+    ]);
+
+    expect(summary.status).toBe(200);
+    expect(page.status).toBe(200);
+    expect(summary.body.total).toBe(page.body.grandTotal);
+    expect(summary.body.highest).toBe(page.body.rows[0].totalPoints);
+    expect(page.body.rows).toHaveLength(3);
+  });
 });
 
 // ─── Admin viewing / editing a student's points ───────────────

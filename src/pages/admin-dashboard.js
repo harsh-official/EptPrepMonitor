@@ -44,6 +44,16 @@ export async function renderAdminDashboard() {
   // all) just to count students and paint twenty table rows, and with tens of
   // thousands of users that single response was what the admin was waiting on.
   // Counts come from a summary endpoint; rows are fetched a page at a time.
+  userPage = 1;
+  userSearch = '';
+  // Fire the first table page now rather than after the render. It used to
+  // start only once the calls below had resolved and the page had painted,
+  // which made it a second round trip in series; the request is deduplicated
+  // by path, so renderUsersTable() below joins this one instead of repeating
+  // it. The catch is only here to keep a failure from surfacing as an
+  // unhandled rejection — renderUsersTable reports it properly.
+  getRankingsPage({ page: userPage, pageSize: userPageSize }).catch(() => null);
+
   let summary;
   try {
     [courses, summary, allSubjects] = await Promise.all([
@@ -60,8 +70,6 @@ export async function renderAdminDashboard() {
   const totalCourses = courses.length;
 
   courseStudentCounts = new Map(Object.entries(summary?.byCourse || {}));
-  userPage = 1;
-  userSearch = '';
   userTotal = totalStudents;
 
   app.innerHTML = `
@@ -129,9 +137,7 @@ export async function renderAdminDashboard() {
             <div class="pagination-controls">
               <label>Show:</label>
               <select id="user-page-size" class="input-field" style="width:70px;">
-                <option value="20" selected>20</option>
-                <option value="50">50</option>
-                <option value="100">100</option>
+                ${[20, 50, 100].map(n => `<option value="${n}" ${n === userPageSize ? 'selected' : ''}>${n}</option>`).join('')}
               </select>
               <span class="page-info" id="user-page-info"></span>
               <button class="btn btn-secondary btn-sm" id="user-prev-btn">&larr;</button>
