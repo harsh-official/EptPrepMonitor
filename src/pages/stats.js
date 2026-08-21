@@ -2,7 +2,8 @@
 import { renderSidebar, initSidebarEvents } from '../components/sidebar.js';
 import { getCurrentUserData } from '../utils/auth.js';
 import { getUserSubjects, calculateOverallProgress, countCompletedSubjects, generateHeatmapData, getSubjectTotalPoints, getSubjectMaxPoints, getSubjectActivities, getStudentSubjectRankings, getStudentApprovedCourses, resolveSelectedCourse, getGlobalRankings } from '../utils/db.js';
-import { escapeHtml, getInitials } from '../utils/ui.js';
+import { escapeHtml, getInitials, showToast } from '../utils/ui.js';
+import { shareToppers, toTopperRows } from '../utils/share.js';
 
 let selectedCourseId = '';
 
@@ -150,8 +151,9 @@ export async function renderStats() {
         </div>
 
         <div class="section" style="margin-top: var(--space-xl);">
-          <div class="section-header">
+          <div class="section-header" style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);flex-wrap:wrap;">
             <h3 class="section-title">Student Rankings - ${escapeHtml(userCourse)}</h3>
+            <button class="btn btn-secondary btn-sm" id="share-course-toppers-btn">🏆 Share toppers</button>
           </div>
           <div class="card" style="overflow-x: auto;">
             <table class="data-table">
@@ -201,11 +203,14 @@ export async function renderStats() {
         </div>
 
         <div class="section" style="margin-top: var(--space-xl);">
-          <div class="section-header" style="display: flex; align-items: center; justify-content: space-between;">
+          <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;">
             <h3 class="section-title">Subject-Wise Rankings</h3>
-            <select id="subject-rank-select" class="input-field" style="width: 220px;">
-              ${subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
-            </select>
+            <div style="display:flex;align-items:center;gap:var(--space-sm);">
+              <select id="subject-rank-select" class="input-field" style="width: 220px;">
+                ${subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
+              </select>
+              <button class="btn btn-secondary btn-sm" id="share-subject-toppers-btn">🏆 Share</button>
+            </div>
           </div>
           <div class="card" style="overflow-x: auto;">
             <table class="data-table" id="subject-rank-table">
@@ -236,6 +241,9 @@ export async function renderStats() {
 
   initSidebarEvents();
 
+  // Filled in by renderSubjectRanking below, read by the subject share button.
+  let shownSubjectToppers = { name: '', max: 0, rows: [] };
+
   // Subject-wise ranking: render initial + listen for changes
   const renderSubjectRanking = async (subjectId) => {
     const subject = subjects.find(s => s.id === subjectId);
@@ -258,6 +266,12 @@ export async function renderStats() {
     const rankRes = await getStudentSubjectRankings(subjectId, { limit: 10, meId: user?.id });
     const myId = user?.id;
     const top10 = rankRes.top || [];
+    // Remember what is on screen so the share button posts the same list.
+    shownSubjectToppers = {
+      name: subject?.name || 'Subject',
+      max: subjectMax,
+      rows: top10,
+    };
     const showMe = rankRes.me || null;
     const myRankSub = rankRes.myRank || 0;
 
@@ -305,6 +319,30 @@ export async function renderStats() {
 
   document.getElementById('subject-rank-select')?.addEventListener('change', (e) => {
     renderSubjectRanking(e.target.value);
+  });
+
+  // Share the course leaderboard as an image.
+  document.getElementById('share-course-toppers-btn')?.addEventListener('click', () => {
+    if (students.length === 0) { showToast('No ranked students to share yet', 'info'); return; }
+    shareToppers({
+      title: 'Top Performers',
+      subtitle: userCourse,
+      toppers: toTopperRows(students),
+      footnote: `Top ${Math.min(students.length, 10)} of ${totalStudents} students`,
+    });
+  });
+
+  // Share whichever subject leaderboard is currently on screen.
+  document.getElementById('share-subject-toppers-btn')?.addEventListener('click', () => {
+    const { name, max, rows } = shownSubjectToppers;
+    if (!rows || rows.length === 0) { showToast('No ranked students to share yet', 'info'); return; }
+    shareToppers({
+      title: 'Subject Toppers',
+      subtitle: name,
+      toppers: toTopperRows(rows, { pointsKey: 'subjectTotal' })
+        .map(r => ({ ...r, max, progress: max > 0 ? Math.round((r.points / max) * 100) : 0 })),
+      footnote: `${userCourse} · top ${Math.min(rows.length, 10)}`,   // canvas text, not HTML
+    });
   });
 
   // Course switcher

@@ -11,6 +11,17 @@ const enrollmentSchema = new mongoose.Schema({
   requestedAt:{ type: Date, default: Date.now },
   resolvedAt: { type: Date, default: null },
   resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+
+  // Denormalised sum of this student's activity values across the course.
+  //
+  // The leaderboard used to be derived on demand: read every approved
+  // enrolment, every matching user, and aggregate every subject, then sort
+  // 15k+ rows in Node — all to render twenty of them. Keeping the score on the
+  // row lets MongoDB answer a page from an index instead. Maintained by
+  // services/enrollmentScore.js on every write that can move a total;
+  // scripts/backfill-enrollment-scores.js rebuilds it from scratch.
+  totalPoints:     { type: Number, default: 0 },
+  pointsUpdatedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 enrollmentSchema.index({ studentId: 1, status: 1 });
@@ -21,5 +32,11 @@ enrollmentSchema.index({ studentId: 1, status: 1 });
 // already hold duplicates — run scripts/dedupe-enrollments.js once, otherwise
 // the index build fails and the constraint silently never applies.
 enrollmentSchema.index({ studentId: 1, courseId: 1 }, { unique: true });
+
+// Leaderboard reads: sorted by score, optionally scoped to one course. These
+// are what turn a full-collection scan and an in-process sort into an index
+// walk that stops after one page.
+enrollmentSchema.index({ status: 1, totalPoints: -1 });
+enrollmentSchema.index({ courseId: 1, status: 1, totalPoints: -1 });
 
 export default mongoose.model('Enrollment', enrollmentSchema);

@@ -369,6 +369,39 @@ export async function getGlobalRankings(courseId, { limit, meId } = {}) {
   return _cachedGet(`/students/rankings${qs ? `?${qs}` : ''}`, TTL_LONG);
 }
 
+// One page of the ranking table, filtered and sliced by the server.
+// Admin tables use this instead of getGlobalRankings() so the browser never
+// downloads a row per student just to paint twenty of them.
+// Resolves to { rows, total, grandTotal, page, pageSize }.
+export async function getRankingsPage({ courseId, page = 1, pageSize = 20, search = '' } = {}) {
+  const params = new URLSearchParams();
+  if (courseId) params.set('courseId', courseId);
+  params.set('page', String(page));
+  params.set('pageSize', String(pageSize));
+  if (search) params.set('search', search);
+  return _cachedGet(`/students/rankings?${params}`, TTL_SHORT);
+}
+
+// Counts only — student totals overall and per course, for the admin stat
+// cards. Cheap enough to sit in front of a full page render.
+export async function getRankingsSummary(courseId) {
+  if (!_isAdmin()) return { total: 0, byCourse: {} };
+  const qs = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
+  try { return await _cachedGet(`/students/rankings-summary${qs}`, TTL_LONG); }
+  catch { return { total: 0, byCourse: {} }; }
+}
+
+// Admin-only: write one of a student's subjects (their per-activity points).
+// Mirrors what a student does on their own Progress Updates page.
+export async function saveStudentSubject(studentId, subject) {
+  if (!_isAdmin()) return _denied();
+  const result = await saveSubject(studentId, subject);
+  // The student's totals feed the rankings and the admin user table, so those
+  // cached reads are stale the moment this lands.
+  _invalidate('/students');
+  return result;
+}
+
 
 // ============================================================
 // ENROLLMENTS
@@ -429,6 +462,33 @@ function _invalidateEnrollmentViews() {
   _invalidate('/enrollments');
   _invalidate('/subjects');
   _invalidate('/students');
+}
+
+// ============================================================
+// BOOT PREFETCH
+// ============================================================
+// Warm the reads every page of a given role needs, as soon as the session is
+// known. Without this the first page waited on /api/me, then on its own module
+// chunk, then started fetching — three round trips in series before anything
+// appeared. These go out during the chunk download instead, and the page's own
+// calls join the in-flight request rather than issuing a second one.
+//
+// Fire-and-forget by design: a failure here is not an error, the page will ask
+// again and report it properly.
+export function prefetchForRole(user) {
+  if (!user) return;
+  const swallow = (p) => { p?.catch?.(() => {}); };
+
+  swallow(getCourses());
+
+  if (user.role === 'admin') {
+    swallow(getAllCourseSubjectTemplates());
+    swallow(getRankingsSummary());
+    return;
+  }
+
+  swallow(getEnrollments({ studentId: user.id, status: 'approved' }));
+  swallow(getStudyPlans(user.id, new Date().toISOString().split('T')[0]));
 }
 
 // ============================================================

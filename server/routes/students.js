@@ -8,6 +8,8 @@ import Course from '../models/Course.js';
 import CourseSubject from '../models/CourseSubject.js';
 import { protect, requireRole } from '../middleware/auth.js';
 import { ah, escapeRegex } from '../middleware/asyncHandler.js';
+import { syncTemplatesForStudent } from '../services/subjectSync.js';
+import { extractPhone } from '../services/parentPhone.js';
 
 const router = express.Router();
 router.use(protect);
@@ -75,74 +77,60 @@ router.get('/', requireRole('admin'), ah(async (req, res) => {
 // GET /api/students/rankings?courseId=  — accessible to any authenticated user.
 // Returns one row per (student × course) with totalPoints, progress%, course, streak.
 //
-// Two response shapes:
-//   • no `limit`  → the full sorted array (admin/global dashboards need every row).
-//   • `limit=N`   → a compact { top:[N rows], me, myRank, total } object so a
-//                   student page never has to download the whole roster (which
-//                   is what made the Stats page hang for large courses).
-// The expensive aggregation is computed once and cached under the base key;
-// the compact slice is derived per-request (no per-student cache growth).
-async function computeRankings(courseId) {
-  // Load courses + per-course max-points from CourseSubject templates.
-  const allCourses = await Course.find().lean();
-  const courseById = new Map(allCourses.map(c => [String(c._id), c]));
-  const templates  = await CourseSubject.find().lean();
+// Three response shapes:
+//   • `limit=N`  → { top:[N rows], me, myRank, total } for student pages.
+//   • `page=N`   → { rows, total, grandTotal, page, pageSize } for admin tables.
+//   • neither    → the full sorted array. Nothing in the app asks for this any
+//                  more; it is kept so an existing integration does not break.
+//
+// All three read Enrollment.totalPoints, which is maintained on write by
+// services/enrollmentScore.js and covered by a { status, totalPoints } index.
+// The leaderboard used to be derived here instead: read every approved
+// enrolment, every matching user, and aggregate every subject, then sort the
+// lot in Node — hundreds of milliseconds and tens of thousands of documents to
+// render twenty rows. Now MongoDB walks the index and stops after a page.
+
+// Per-course maximum, summed from the CourseSubject templates. Small and
+// cached; needed to turn a score into a percentage.
+async function courseMetaMap() {
+  const [allCourses, templates] = await Promise.all([
+    Course.find().select('name').lean(),
+    CourseSubject.find().select('courseId activities').lean(),
+  ]);
   const maxByCourse = new Map();
   for (const t of templates) {
-    const m = (t.activities || []).reduce((s, a) => s + (Number(a.max) || 0), 0);
+    const m = (t.activities || []).reduce((sum, a) => sum + (Number(a.max) || 0), 0);
     maxByCourse.set(String(t.courseId), (maxByCourse.get(String(t.courseId)) || 0) + m);
   }
+  return {
+    nameById: new Map(allCourses.map(c => [String(c._id), c.name])),
+    maxByCourse,
+  };
+}
 
-  // Find approved enrollments to determine each student's course(s).
-  const enrollFilter = { status: 'approved' };
-  if (courseId) enrollFilter.courseId = courseId;
-  const allEnrollments = await Enrollment.find(enrollFilter).lean();
-  const studentIds = [...new Set(allEnrollments.map(e => String(e.studentId)))];
+function rankingFilter(courseId) {
+  return { status: 'approved', ...(courseId ? { courseId } : {}) };
+}
 
-  if (studentIds.length === 0) return [];
-
-  // One row per (student, course). Concurrent auto-enroll used to insert the
-  // same pair more than once, which showed the student twice in the leaderboard
-  // — and any rows already written that way are still in the database.
-  const seenPairs = new Set();
-  const enrollments = allEnrollments.filter(e => {
-    const pair = `${e.studentId}::${e.courseId}`;
-    if (seenPairs.has(pair)) return false;
-    seenPairs.add(pair);
-    return true;
-  });
-
-  const students = await User.find({ _id: { $in: studentIds }, role: 'student' })
-    .select('-password').lean();
-  const studentById = new Map(students.map(s => [String(s._id), s]));
-
-  // Aggregate per (userId, courseId).
-  const subjects = await Subject.find({
-    userId:   { $in: studentIds },
-    ...(courseId ? { courseId } : {}),
-  }).select('userId courseId activities updatedAt').lean();
-
-  const totalsByKey = new Map();        // key = userId::courseId
-  const lastUpdateByKey = new Map();
-  for (const s of subjects) {
-    const key = `${s.userId}::${s.courseId}`;
-    const t = (s.activities || []).reduce((sum, a) => sum + (Number(a.value) || 0), 0);
-    totalsByKey.set(key, (totalsByKey.get(key) || 0) + t);
-    const prev = lastUpdateByKey.get(key);
-    if (!prev || (s.updatedAt && new Date(s.updatedAt) > new Date(prev))) {
-      lastUpdateByKey.set(key, s.updatedAt);
-    }
-  }
-
-  const result = enrollments.map(e => {
-    const u  = studentById.get(String(e.studentId));
-    if (!u) return null;
+// Turn enrolment rows (with their student populated) into ranking rows.
+//
+// One row per (student, course). Concurrent auto-enrol used to insert the same
+// pair twice, which showed the student twice in the leaderboard; the unique
+// index stops new ones, but databases created before it may still hold some.
+// Deduping here can leave a page one row short on such a database — run
+// scripts/dedupe-enrollments.js to clear them out for good.
+function toRankingRows(enrollments, meta) {
+  const seen = new Set();
+  return enrollments.map(e => {
+    const u = e.studentId;
+    // A row whose user was deleted has nothing to show.
+    if (!u || !u._id || u.role !== 'student') return null;
     const cid = String(e.courseId);
-    const c   = courseById.get(cid);
-    const key = `${e.studentId}::${cid}`;
-    const totalPoints = totalsByKey.get(key) || 0;
-    const courseMax   = maxByCourse.get(cid) || 0;
-    const progress    = courseMax > 0 ? Math.round((totalPoints / courseMax) * 100) : 0;
+    const pair = `${u._id}::${cid}`;
+    if (seen.has(pair)) return null;
+    seen.add(pair);
+    const totalPoints = Number(e.totalPoints) || 0;
+    const courseMax = meta.maxByCourse.get(cid) || 0;
     return {
       id:              String(u._id),
       name:            u.name,
@@ -151,17 +139,58 @@ async function computeRankings(courseId) {
       phone:           u.phone || '',
       streak:          u.streak?.current || 0,
       lastLogin:       u.lastLogin || null,
-      lastDataUpdated: lastUpdateByKey.get(key) || null,
+      lastDataUpdated: e.pointsUpdatedAt || null,
       courseId:        cid,
-      course:          c?.name || cid,
+      course:          meta.nameById.get(cid) || cid,
       totalPoints,
       courseMax,
-      progress,
+      progress:        courseMax > 0 ? Math.round((totalPoints / courseMax) * 100) : 0,
     };
   }).filter(Boolean);
+}
 
-  result.sort((a, b) => b.totalPoints - a.totalPoints);
-  return result;
+const STUDENT_FIELDS = 'name rollNo email phone streak.current lastLogin role';
+
+// One page of the leaderboard, straight off the index.
+async function fetchRankingPage(courseId, { skip = 0, limit = 20 } = {}) {
+  const meta = await courseMetaMap();
+  const rows = await Enrollment.find(rankingFilter(courseId))
+    .sort({ totalPoints: -1, _id: 1 })     // _id breaks ties so paging is stable
+    .skip(skip)
+    .limit(limit)
+    .populate('studentId', STUDENT_FIELDS)
+    .lean();
+  return toRankingRows(rows, meta);
+}
+
+async function countRankings(courseId) {
+  return Enrollment.countDocuments(rankingFilter(courseId));
+}
+
+// Rank = how many people are strictly ahead of you, plus one.
+async function rankOf(courseId, studentId) {
+  if (!mongoose.isValidObjectId(studentId)) return { rank: 0, row: null };
+  const meta = await courseMetaMap();
+  const mine = await Enrollment.findOne({ ...rankingFilter(courseId), studentId })
+    .populate('studentId', STUDENT_FIELDS)
+    .lean();
+  if (!mine) return { rank: 0, row: null };
+  const ahead = await Enrollment.countDocuments({
+    ...rankingFilter(courseId),
+    totalPoints: { $gt: Number(mine.totalPoints) || 0 },
+  });
+  return { rank: ahead + 1, row: toRankingRows([mine], meta)[0] || null };
+}
+
+// Free-text search. Contact fields are matched only for admins — for a student
+// they are stripped from the response, so allowing a search on them would let
+// a student confirm a peer's phone number they are not allowed to see.
+async function searchRankingIds(term, isAdmin) {
+  const rx = { $regex: escapeRegex(term), $options: 'i' };
+  const or = [{ name: rx }, { rollNo: rx }];
+  if (isAdmin) or.push({ email: rx }, { phone: rx });
+  const users = await User.find({ role: 'student', $or: or }).select('_id').lean();
+  return users.map(u => u._id);
 }
 
 // Contact details belong to staff. Students use these endpoints for their own
@@ -175,28 +204,107 @@ router.get('/rankings', ah(async (req, res) => {
   const courseId = req.query.courseId && mongoose.isValidObjectId(req.query.courseId)
     ? req.query.courseId
     : undefined;
-  const cacheKey = `rankings:${courseId || 'all'}`;
-  let cachedResult = getCachedResponse(cacheKey);
-  if (!cachedResult) {
-    cachedResult = await computeRankings(courseId);
-    setCachedResponse(cacheKey, cachedResult);
-  }
-  // Cache the full rows once, then redact per requester — caching the redacted
-  // shape would leak whichever version landed first to everyone.
-  const result = stripContact(cachedResult, req.user.role === 'admin');
+  const isAdmin = req.user.role === 'admin';
 
+  // Compact mode for student pages: the top N plus where the caller sits.
   const limit = parseInt(req.query.limit);
   if (Number.isFinite(limit) && limit > 0) {
-    const meId = req.query.meId ? String(req.query.meId) : '';
-    const myIdx = meId ? result.findIndex(r => r.id === meId) : -1;
+    const capped = Math.min(limit, 100);
+    const [top, total, me] = await Promise.all([
+      fetchRankingPage(courseId, { limit: capped }),
+      countRankings(courseId),
+      req.query.meId ? rankOf(courseId, String(req.query.meId)) : Promise.resolve({ rank: 0, row: null }),
+    ]);
     return res.json({
-      top:    result.slice(0, limit),
-      me:     myIdx >= limit ? result[myIdx] : null,
-      myRank: myIdx >= 0 ? myIdx + 1 : 0,
-      total:  result.length,
+      top:    stripContact(top, isAdmin),
+      // Only send "me" separately when they fell outside the top slice.
+      me:     me.rank > capped ? stripContact([me.row], isAdmin)[0] : null,
+      myRank: me.rank,
+      total,
     });
   }
-  return res.json(result);
+
+  // Paged mode for admin tables.
+  const page = parseInt(req.query.page);
+  if (Number.isFinite(page) && page > 0) {
+    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize) || 20, 1), 200);
+    const term = String(req.query.search || '').trim();
+    const skip = (page - 1) * pageSize;
+
+    if (!term) {
+      const [rows, total] = await Promise.all([
+        fetchRankingPage(courseId, { skip, limit: pageSize }),
+        countRankings(courseId),
+      ]);
+      return res.json({ rows: stripContact(rows, isAdmin), total, grandTotal: total, page, pageSize });
+    }
+
+    // Searching means resolving matching students first, then paging the
+    // enrolments that belong to them — still index-backed, still one page.
+    const [ids, grandTotal] = await Promise.all([
+      searchRankingIds(term, isAdmin),
+      countRankings(courseId),
+    ]);
+    const filter = { ...rankingFilter(courseId), studentId: { $in: ids } };
+    const [rawRows, total, meta] = await Promise.all([
+      Enrollment.find(filter)
+        .sort({ totalPoints: -1, _id: 1 })
+        .skip(skip)
+        .limit(pageSize)
+        .populate('studentId', STUDENT_FIELDS)
+        .lean(),
+      Enrollment.countDocuments(filter),
+      courseMetaMap(),
+    ]);
+    return res.json({
+      rows: stripContact(toRankingRows(rawRows, meta), isAdmin),
+      total,
+      grandTotal,
+      page,
+      pageSize,
+    });
+  }
+
+  // Full array. No page in the app asks for this any more; it stays for
+  // compatibility and is capped so a stray call cannot pull the whole roster.
+  const all = await fetchRankingPage(courseId, { limit: 5000 });
+  return res.json(stripContact(all, isAdmin));
+}));
+
+// GET /api/students/rankings-summary?courseId=  (admin only)
+// Counts and aggregates only — no rows. Everything here is answered by an
+// index or a grouped count, so the admin stat cards cost the same whether the
+// database holds fifty students or fifty thousand.
+router.get('/rankings-summary', requireRole('admin'), ah(async (req, res) => {
+  const courseId = req.query.courseId && mongoose.isValidObjectId(req.query.courseId)
+    ? req.query.courseId
+    : undefined;
+  const cacheKey = `rank-summary:${courseId || 'all'}`;
+  const cached = getCachedResponse(cacheKey);
+  if (cached) return res.json(cached);
+
+  const filter = rankingFilter(courseId);
+  const [overall, perCourse] = await Promise.all([
+    Enrollment.aggregate([
+      { $match: filter },
+      { $group: { _id: null, total: { $sum: 1 }, highest: { $max: '$totalPoints' }, sum: { $sum: '$totalPoints' } } },
+    ]),
+    Enrollment.aggregate([
+      { $match: filter },
+      { $group: { _id: '$courseId', count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const agg = overall[0];
+  const total = agg?.total || 0;
+  const payload = {
+    total,
+    byCourse: Object.fromEntries(perCourse.map(c => [String(c._id), c.count])),
+    highest:  Number(agg?.highest) || 0,
+    average:  total ? Math.round((Number(agg?.sum) || 0) / total) : 0,
+  };
+  setCachedResponse(cacheKey, payload);
+  res.json(payload);
 }));
 
 // GET /api/students/subject-rankings/:subjectId
@@ -265,6 +373,13 @@ router.get('/:id', requireRole('admin'), ah(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const student = await User.findById(req.params.id).select('-password');
   if (!student) return res.status(404).json({ error: 'Not found' });
+  // Materialise the course templates first. A student who has never opened the
+  // app has no Subject rows yet, and the admin needs them to exist before they
+  // can view or correct that student's points.
+  if (student.role === 'student') {
+    try { await syncTemplatesForStudent(student._id); }
+    catch (err) { console.warn('subject sync for admin view failed:', err.message); }
+  }
   const subjects  = await Subject.find({ userId: req.params.id });
   const plans     = await StudyPlan.find({ userId: req.params.id });
   res.json({
@@ -379,20 +494,6 @@ async function runBulkCreate(incomingAuth) {
     return `Student #${String(u._id || s._id || '').slice(-6)}`;
   }
 
-  // Phone lives under different keys across parent records — probe the common
-  // ones on both the wrapper record and the nested studentId object.
-  function phoneFor(record) {
-    const u = record.studentId || {};
-    const candidates = [
-      u.phone, u.mobile, u.phoneNumber, u.contact, u.contactNumber, u.mobileNumber,
-      record.phone, record.mobile, record.phoneNumber, record.contact,
-    ];
-    for (const c of candidates) {
-      if (c != null && String(c).trim()) return String(c).trim().slice(0, 20);
-    }
-    return '';
-  }
-
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const url = `${PARENT_BASE}/api/search/students?page=${page}&limit=${PAGE_SIZE}`;
@@ -433,7 +534,7 @@ async function runBulkCreate(incomingAuth) {
         const parentId = String(su._id);
         const email = (su.email && String(su.email).toLowerCase().trim()) || `parent-${parentId}@ept.local`;
         const name  = nameFor(record);
-        const phone = phoneFor(record);
+        const phone = extractPhone(record);
 
         try {
           let user;

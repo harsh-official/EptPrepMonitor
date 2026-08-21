@@ -6,6 +6,7 @@ import Enrollment from '../models/Enrollment.js';
 import { protect, requireRole } from '../middleware/auth.js';
 import { ah } from '../middleware/asyncHandler.js';
 import { propagateSubjectActivities } from '../services/activityPropagation.js';
+import { recalcCourseScores } from '../services/enrollmentScore.js';
 import { invalidateRankingsCache } from './students.js';
 
 const router = express.Router();
@@ -75,6 +76,10 @@ router.post('/', requireRole('admin'), async (req, res) => {
     // survive for activities whose id is unchanged.
     if (Array.isArray(activities) && activities.length) {
       await propagateSubjectActivities(courseId, name, activities);
+      // Dropping an activity, or lowering its max, takes points away from
+      // every student who had scored under it — so every denormalised score
+      // in the course can move.
+      await recalcCourseScores(courseId);
       invalidateRankingsCache();
     }
 
@@ -107,6 +112,9 @@ router.post('/', requireRole('admin'), async (req, res) => {
     }
 
     clearCache();
+    // New copies start at zero points, but a student may have had no enrolment
+    // score written yet — keep the two in step either way.
+    await recalcCourseScores(courseId);
     res.json({ success: true, id: String(template._id) });
   } catch (err) {
     if (err?.code === 11000) {
@@ -125,6 +133,9 @@ router.delete('/:id', requireRole('admin'), async (req, res) => {
     await Subject.deleteMany({ courseId: template.courseId, name: template.name });
     await template.deleteOne();
     clearCache();
+    // A whole subject's worth of points just disappeared for every student.
+    await recalcCourseScores(template.courseId);
+    invalidateRankingsCache();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });

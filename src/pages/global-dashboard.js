@@ -4,19 +4,23 @@ import {
   getGlobalRankings, getCourses,
   getAllCourseSubjectTemplates,
   getStudentSubjectRankings,
+  getRankingsPage, getRankingsSummary,
   getSubjectActivities, getSubjectMaxPoints,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
-import { getInitials, escapeHtml } from '../utils/ui.js';
+import { getInitials, escapeHtml, showToast } from '../utils/ui.js';
+import { shareToppers, toTopperRows } from '../utils/share.js';
 import { router } from '../router.js';
 
-let allRankings = [];
 let courses = [];
 let allSubjects = [];           // flat list of CourseSubject templates across all courses
 let currentCourseFilter = '';
 let currentPage = 1;
 let pageSize = 10;
 let rankingSearch = '';
+let rankingTotal = 0;
+// Monotonic request id — a slow earlier page must not repaint over a newer one.
+let rankingSeq = 0;
 
 // Subject section state
 let selectedSubjectId = '';
@@ -28,9 +32,13 @@ export async function renderGlobalDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
 
+  // Counts and course/subject metadata only. The ranking rows themselves are
+  // fetched one page at a time below — downloading a row per student just to
+  // show ten of them was the bulk of this page's load time.
+  let summary;
   try {
-    [allRankings, courses, allSubjects] = await Promise.all([
-      getGlobalRankings(), getCourses(), getAllCourseSubjectTemplates()
+    [summary, courses, allSubjects] = await Promise.all([
+      getRankingsSummary(), getCourses(), getAllCourseSubjectTemplates()
     ]);
   } catch (err) {
     console.error('Global dashboard load error:', err);
@@ -56,12 +64,13 @@ export async function renderGlobalDashboard() {
         </div>
       </div>
 
-      <div id="global-stats">${renderStats(allRankings)}</div>
+      <div id="global-stats">${renderStats(summary)}</div>
 
       <!-- Course Rankings -->
       <div class="admin-section">
         <div class="admin-section-header">
           <h3 class="admin-section-title">Course Rankings</h3>
+          <button class="btn btn-secondary btn-sm" id="share-global-toppers-btn">🏆 Share toppers</button>
         </div>
 
         <div class="table-controls">
@@ -108,6 +117,7 @@ export async function renderGlobalDashboard() {
       <div class="admin-section">
         <div class="admin-section-header">
           <h3 class="admin-section-title">Subject-Wise Rankings</h3>
+          <button class="btn btn-secondary btn-sm" id="share-subject-toppers-btn">🏆 Share toppers</button>
         </div>
 
         ${allSubjects.length === 0 ? `
@@ -150,16 +160,19 @@ export async function renderGlobalDashboard() {
   </div>`;
 
   initSidebarEvents();
-  renderTable();
-  if (allSubjects.length > 0) await renderSubjectRankings();
   initEvents();
+  await renderTable();
+  if (allSubjects.length > 0) await renderSubjectRankings();
 }
 
-function renderStats(list) {
-  const total = list.length;
+// Totals come from the server's summary endpoint. They reflect the selected
+// course, not the text search — a search narrows the table, not the cohort the
+// averages describe.
+function renderStats(summary) {
+  const total = Number(summary?.total) || 0;
   const totalCourses = courses.length;
-  const highest = list.length > 0 ? list[0].totalPoints : 0;
-  const avg = total > 0 ? Math.round(list.reduce((s, r) => s + r.totalPoints, 0) / total) : 0;
+  const highest = Number(summary?.highest) || 0;
+  const avg = Number(summary?.average) || 0;
 
   return `<div class="stat-cards" style="margin-bottom:var(--space-xl);">
     <div class="stat-card"><div class="stat-card-icon">👥</div><div class="stat-card-value">${total}</div><div class="stat-card-label">Total Students</div></div>
@@ -169,34 +182,43 @@ function renderStats(list) {
   </div>`;
 }
 
-function getFilteredRankings() {
-  let list = allRankings;
-  if (currentCourseFilter) list = list.filter(s => s.courseId === currentCourseFilter);
-  if (rankingSearch) {
-    const q = rankingSearch.toLowerCase();
-    list = list.filter(s =>
-      (s.name || '').toLowerCase().includes(q) ||
-      (s.phone || '').toLowerCase().includes(q) ||
-      (s.email || '').toLowerCase().includes(q) ||
-      (s.course || '').toLowerCase().includes(q)
-    );
-  }
-  return list;
-}
-
-function renderTable() {
-  const filtered = getFilteredRankings();
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  if (currentPage > totalPages) currentPage = totalPages;
-  const start = (currentPage - 1) * pageSize;
-  const paged = filtered.slice(start, start + pageSize);
-
+// Fetch and paint one page of the course-ranking table. Filtering and slicing
+// both happen server-side.
+async function renderTable() {
   const tbody = document.getElementById('global-tbody');
-  if (tbody) {
-    tbody.innerHTML = paged.map((s, i) => {
+  if (!tbody) return;
+
+  const seq = ++rankingSeq;
+  tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-lg);">Loading…</td></tr>`;
+
+  let res;
+  try {
+    res = await getRankingsPage({
+      courseId: currentCourseFilter,
+      page: currentPage,
+      pageSize,
+      search: rankingSearch,
+    });
+  } catch (err) {
+    console.error('Rankings page load error:', err);
+    if (seq === rankingSeq) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger);padding:var(--space-lg);">Could not load rankings. Please refresh.</td></tr>`;
+    }
+    return;
+  }
+  if (seq !== rankingSeq) return;
+
+  const paged = res?.rows || [];
+  rankingTotal = res?.total || 0;
+  const totalPages = Math.max(1, Math.ceil(rankingTotal / pageSize));
+  const start = (currentPage - 1) * pageSize;
+
+  tbody.innerHTML = paged.length === 0
+    ? `<tr><td colspan="7" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-lg);">No students found</td></tr>`
+    : paged.map((s, i) => {
       const rank = start + i + 1;
       const progress = Number(s.progress) || 0;
-      return `<tr>
+      return `<tr class="ranking-row" data-sid="${escapeHtml(s.id)}" style="cursor:pointer" title="Open this student">
         <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${rank}</td>
         <td>
           <div style="display:flex;align-items:center;gap:10px">
@@ -205,7 +227,9 @@ function renderTable() {
           </div>
         </td>
         <td><span class="badge">${escapeHtml(s.course)}</span></td>
-        <td style="white-space:nowrap">${escapeHtml(s.phone || '—')}</td>
+        <td style="white-space:nowrap">${s.phone
+          ? `<a href="tel:${escapeHtml(s.phone)}" class="cell-link" data-stop="1">${escapeHtml(s.phone)}</a>`
+          : '<span class="cell-missing">Not on file</span>'}</td>
         <td style="white-space:nowrap">${escapeHtml(s.email || '—')}</td>
         <td style="font-weight:600;color:var(--primary)">${Number(s.totalPoints) || 0}</td>
         <td>
@@ -218,18 +242,32 @@ function renderTable() {
         </td>
       </tr>`;
     }).join('');
-  }
 
-  const statsArea = document.getElementById('global-stats');
-  if (statsArea) statsArea.innerHTML = renderStats(filtered);
+  tbody.querySelectorAll('.ranking-row').forEach(row => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-stop]')) return;
+      router.navigate(`/admin/student/${row.dataset.sid}`);
+    });
+  });
 
   const pageInfo = document.getElementById('page-info');
-  if (pageInfo) pageInfo.textContent = filtered.length > 0 ? `${start + 1}-${Math.min(start + pageSize, filtered.length)} of ${filtered.length}` : '0';
+  if (pageInfo) pageInfo.textContent = rankingTotal > 0 ? `${start + 1}-${Math.min(start + pageSize, rankingTotal)} of ${rankingTotal}` : '0';
 
   const prevBtn = document.getElementById('prev-page-btn');
   const nextBtn = document.getElementById('next-page-btn');
   if (prevBtn) prevBtn.disabled = currentPage <= 1;
   if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+}
+
+// Repaint the stat cards for the currently selected course.
+async function refreshStats() {
+  const area = document.getElementById('global-stats');
+  if (!area) return;
+  try {
+    area.innerHTML = renderStats(await getRankingsSummary(currentCourseFilter));
+  } catch (err) {
+    console.error('Rankings summary load error:', err);
+  }
 }
 
 async function renderSubjectRankings() {
@@ -310,6 +348,7 @@ function initEvents() {
     currentCourseFilter = e.target.value;
     currentPage = 1;
     renderTable();
+    refreshStats();
   });
 
   // Search
@@ -334,9 +373,48 @@ function initEvents() {
   });
 
   document.getElementById('next-page-btn')?.addEventListener('click', () => {
-    const filtered = getFilteredRankings();
-    const totalPages = Math.ceil(filtered.length / pageSize);
+    const totalPages = Math.ceil(rankingTotal / pageSize);
     if (currentPage < totalPages) { currentPage++; renderTable(); }
+  });
+
+  // Share the top ten of whatever course filter is active.
+  document.getElementById('share-global-toppers-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Preparing…';
+    try {
+      const res = await getGlobalRankings(currentCourseFilter, { limit: 10 });
+      const top = Array.isArray(res) ? res.slice(0, 10) : (res?.top || []);
+      if (top.length === 0) { showToast('No ranked students to share yet', 'info'); return; }
+      const course = courses.find(c => c.id === currentCourseFilter);
+      shareToppers({
+        title: 'Top Performers',
+        subtitle: course?.name || 'All courses',
+        toppers: toTopperRows(top),
+        footnote: `Top ${top.length} of ${res?.total ?? top.length} students`,
+      });
+    } catch (err) {
+      console.error('Share toppers failed:', err);
+      showToast('Could not load the leaderboard', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  // Share the subject leaderboard currently on screen.
+  document.getElementById('share-subject-toppers-btn')?.addEventListener('click', () => {
+    if (!subjectRanked.length) { showToast('No student data for this subject yet', 'info'); return; }
+    const subject = allSubjects.find(s => s.id === selectedSubjectId);
+    const max = subject ? getSubjectMaxPoints(subject) : 0;
+    shareToppers({
+      title: 'Subject Toppers',
+      subtitle: subject?.name || 'Subject',
+      toppers: toTopperRows(subjectRanked.slice(0, 10), { pointsKey: 'subjectTotal' })
+        .map(r => ({ ...r, max, progress: max > 0 ? Math.round((r.points / max) * 100) : 0 })),
+      footnote: `Top 10 of ${subjectRanked.length} students`,
+    });
   });
 
   document.getElementById('subject-filter')?.addEventListener('change', async (e) => {

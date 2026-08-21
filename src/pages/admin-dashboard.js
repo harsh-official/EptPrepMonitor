@@ -6,21 +6,27 @@ import {
   getSubjectActivities, getSubjectMaxPoints,
   getDefaultActivities,
   getGlobalRankings,
+  getRankingsPage, getRankingsSummary,
   bulkCreateStudentsFromParent,
   getBulkCreateStatus,
 } from '../utils/db.js';
 import { isAdmin, getRoleHome } from '../utils/auth.js';
 import { router } from '../router.js';
 import { showToast, showModal, getInitials, escapeHtml } from '../utils/ui.js';
+import { shareToppers, toTopperRows } from '../utils/share.js';
 
 let courses = [];
 let allSubjects = [];
-let allStudents = [];
 
-// Users table pagination + search
+// Users table pagination + search — both resolved by the server now, so the
+// page never holds more than one screenful of students at a time.
 let userPage = 1;
 let userPageSize = 20;
 let userSearch = '';
+let userTotal = 0;
+// Monotonic request id. Typing in the search box fires overlapping requests
+// and a slow earlier one must not repaint over a newer result.
+let userReqSeq = 0;
 
 // Pre-computed: courseId → student count
 let courseStudentCounts = new Map();
@@ -32,10 +38,26 @@ const expandedSubjectIds = new Set();
 export async function renderAdminDashboard() {
   if (!isAdmin()) { router.navigate(getRoleHome()); return; }
   const app = document.getElementById('app');
-  // Parallel fetches — all 3 independent calls at once (single HTTP each)
+  // Parallel fetches — all 3 independent calls at once (single HTTP each).
+  // The student list is deliberately NOT among them: this used to pull the
+  // whole ranking array (one row per enrolled student, contact details and
+  // all) just to count students and paint twenty table rows, and with tens of
+  // thousands of users that single response was what the admin was waiting on.
+  // Counts come from a summary endpoint; rows are fetched a page at a time.
+  userPage = 1;
+  userSearch = '';
+  // Fire the first table page now rather than after the render. It used to
+  // start only once the calls below had resolved and the page had painted,
+  // which made it a second round trip in series; the request is deduplicated
+  // by path, so renderUsersTable() below joins this one instead of repeating
+  // it. The catch is only here to keep a failure from surfacing as an
+  // unhandled rejection — renderUsersTable reports it properly.
+  getRankingsPage({ page: userPage, pageSize: userPageSize }).catch(() => null);
+
+  let summary;
   try {
-    [courses, allStudents, allSubjects] = await Promise.all([
-      getCourses(), getGlobalRankings(), getAllCourseSubjectTemplates()
+    [courses, summary, allSubjects] = await Promise.all([
+      getCourses(), getRankingsSummary(), getAllCourseSubjectTemplates()
     ]);
   } catch (err) {
     console.error('Admin dashboard load error:', err);
@@ -43,18 +65,12 @@ export async function renderAdminDashboard() {
     return;
   }
 
-  const totalStudents = allStudents.length;
+  const totalStudents = summary?.total || 0;
   const totalSubjects = allSubjects.length;
   const totalCourses = courses.length;
 
-  // Pre-compute course student counts (O(n) once instead of O(n*c))
-  courseStudentCounts = new Map();
-  for (const s of allStudents) {
-    const cid = s.courseId || '';
-    courseStudentCounts.set(cid, (courseStudentCounts.get(cid) || 0) + 1);
-  }
-  userPage = 1;
-  userSearch = '';
+  courseStudentCounts = new Map(Object.entries(summary?.byCourse || {}));
+  userTotal = totalStudents;
 
   app.innerHTML = `
     <div class="app-layout">
@@ -111,18 +127,17 @@ export async function renderAdminDashboard() {
         <div class="admin-section">
           <div class="admin-section-header">
             <h3 class="admin-section-title">Users</h3>
+            <button class="btn btn-secondary btn-sm" id="share-toppers-btn">🏆 Share toppers</button>
           </div>
 
           <div class="table-controls">
             <div class="sort-controls">
-              <input type="text" id="user-search" class="input-field" placeholder="Search by name, email, or roll no…" style="width:280px;">
+              <input type="text" id="user-search" class="input-field" placeholder="Search by name, email, phone, or roll no…" style="width:280px;">
             </div>
             <div class="pagination-controls">
               <label>Show:</label>
               <select id="user-page-size" class="input-field" style="width:70px;">
-                <option value="20" selected>20</option>
-                <option value="50">50</option>
-                <option value="100">100</option>
+                ${[20, 50, 100].map(n => `<option value="${n}" ${n === userPageSize ? 'selected' : ''}>${n}</option>`).join('')}
               </select>
               <span class="page-info" id="user-page-info"></span>
               <button class="btn btn-secondary btn-sm" id="user-prev-btn">&larr;</button>
@@ -136,7 +151,7 @@ export async function renderAdminDashboard() {
                 <tr>
                   <th>S.No</th>
                   <th>User</th>
-                  <th>Role</th>
+                  <th>Phone</th>
                   <th>Course</th>
                   <th>Total Points</th>
                   <th>Last Login</th>
@@ -251,55 +266,74 @@ function renderActivityEditor(s, activities) {
   `;
 }
 
-function getFilteredUsers() {
-  if (!userSearch) return allStudents;
-  const q = userSearch.toLowerCase();
-  return allStudents.filter(u =>
-    (u.name || '').toLowerCase().includes(q) ||
-    (u.email || '').toLowerCase().includes(q) ||
-    (u.phone || '').toLowerCase().includes(q) ||
-    (u.rollNo || '').toLowerCase().includes(q)
-  );
-}
-
-function renderUsersTable() {
-  const filtered = getFilteredUsers();
-  const totalPages = Math.max(1, Math.ceil(filtered.length / userPageSize));
-  if (userPage > totalPages) userPage = totalPages;
-  const start = (userPage - 1) * userPageSize;
-  const paged = filtered.slice(start, start + userPageSize);
-
+// Fetch and paint one page of the users table.
+//
+// Both the search and the slice happen on the server. The whole roster used to
+// be held in memory and filtered here, which meant the page could not paint
+// until every student had been downloaded.
+async function renderUsersTable() {
   const tbody = document.getElementById('users-tbody');
-  if (tbody) {
-    tbody.innerHTML = paged.length === 0
-      ? `<tr><td colspan="6" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-xl);">No users found</td></tr>`
-      : paged.map((u, i) => {
-        const sno = start + i + 1;
-        const roleBadgeClass = u.role === 'admin' ? 'badge-primary' : '';
-        const loginTime = u.lastLogin ? new Date(u.lastLogin).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
-        return `
-          <tr>
-            <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${sno}</td>
-            <td>
-              <div style="display: flex; align-items: center; gap: 10px;">
-                <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.65rem;">${escapeHtml(getInitials(u.name || ''))}</div>
-                <div>
-                  <div style="font-weight: 500;">${escapeHtml(u.name || '')}</div>
-                  <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(u.email || '')}</div>
-                </div>
-              </div>
-            </td>
-            <td><span class="badge ${roleBadgeClass}">${escapeHtml(u.role || 'student')}</span></td>
-            <td>${escapeHtml(u.course || '-')}</td>
-            <td>${u.totalPoints != null ? Number(u.totalPoints) || 0 : '-'}</td>
-            <td>${loginTime}</td>
-          </tr>
-        `;
-      }).join('');
+  if (!tbody) return;
+
+  const seq = ++userReqSeq;
+  tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-xl);">Loading…</td></tr>`;
+
+  let res;
+  try {
+    res = await getRankingsPage({ page: userPage, pageSize: userPageSize, search: userSearch });
+  } catch (err) {
+    console.error('Users table load error:', err);
+    if (seq === userReqSeq) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:var(--space-xl);">Could not load users. Please refresh.</td></tr>`;
+    }
+    return;
   }
+  // A newer keystroke already has a request out (or won) — drop this response.
+  if (seq !== userReqSeq) return;
+
+  const rows = res?.rows || [];
+  userTotal = res?.total || 0;
+  const totalPages = Math.max(1, Math.ceil(userTotal / userPageSize));
+  const start = (userPage - 1) * userPageSize;
+
+  tbody.innerHTML = rows.length === 0
+    ? `<tr><td colspan="6" style="text-align:center;color:var(--on-surface-variant);padding:var(--space-xl);">No users found</td></tr>`
+    : rows.map((u, i) => {
+      const sno = start + i + 1;
+      const loginTime = u.lastLogin ? new Date(u.lastLogin).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
+      const phone = String(u.phone || '').trim();
+      return `
+        <tr class="user-row" data-sid="${escapeHtml(u.id)}" style="cursor:pointer;" title="Open this student">
+          <td style="font:var(--font-label-md);color:var(--on-surface-variant);">${sno}</td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <div class="sidebar-avatar" style="width: 32px; height: 32px; font-size: 0.65rem;">${escapeHtml(getInitials(u.name || ''))}</div>
+              <div>
+                <div style="font-weight: 500;">${escapeHtml(u.name || '')}</div>
+                <div style="font: var(--font-label-sm); color: var(--on-surface-variant);">${escapeHtml(u.email || '')}</div>
+              </div>
+            </div>
+          </td>
+          <td>${phone
+            ? `<a href="tel:${escapeHtml(phone)}" class="cell-link" data-stop="1">${escapeHtml(phone)}</a>`
+            : `<span class="cell-missing" title="No phone number on this profile — re-run Bulk Create to pull it from ExamPrepTool">Not on file</span>`}</td>
+          <td>${escapeHtml(u.course || '-')}</td>
+          <td>${u.totalPoints != null ? Number(u.totalPoints) || 0 : '-'}</td>
+          <td>${loginTime}</td>
+        </tr>
+      `;
+    }).join('');
+
+  // Row click opens the student detail page (where their points can be edited).
+  tbody.querySelectorAll('.user-row').forEach(row => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-stop]')) return;
+      router.navigate(`/admin/student/${row.dataset.sid}`);
+    });
+  });
 
   const pageInfo = document.getElementById('user-page-info');
-  if (pageInfo) pageInfo.textContent = filtered.length > 0 ? `${start + 1}-${Math.min(start + userPageSize, filtered.length)} of ${filtered.length}` : '0';
+  if (pageInfo) pageInfo.textContent = userTotal > 0 ? `${start + 1}-${Math.min(start + userPageSize, userTotal)} of ${userTotal}` : '0';
 
   const prevBtn = document.getElementById('user-prev-btn');
   const nextBtn = document.getElementById('user-next-btn');
@@ -355,9 +389,33 @@ function bindStaticEvents() {
     if (userPage > 1) { userPage--; renderUsersTable(); }
   });
   document.getElementById('user-next-btn')?.addEventListener('click', () => {
-    const filtered = getFilteredUsers();
-    const totalPages = Math.ceil(filtered.length / userPageSize);
+    const totalPages = Math.ceil(userTotal / userPageSize);
     if (userPage < totalPages) { userPage++; renderUsersTable(); }
+  });
+
+  // Share the top ten as an image.
+  document.getElementById('share-toppers-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Preparing…';
+    try {
+      const res = await getGlobalRankings('', { limit: 10 });
+      const top = Array.isArray(res) ? res.slice(0, 10) : (res?.top || []);
+      if (top.length === 0) { showToast('No ranked students to share yet', 'info'); return; }
+      shareToppers({
+        title: 'Top Performers',
+        subtitle: 'All courses',
+        toppers: toTopperRows(top),
+        footnote: `Top ${top.length} of ${res?.total ?? top.length} students`,
+      });
+    } catch (err) {
+      console.error('Share toppers failed:', err);
+      showToast('Could not load the leaderboard', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
   });
 
   // Bulk-create students from parent (background job)
